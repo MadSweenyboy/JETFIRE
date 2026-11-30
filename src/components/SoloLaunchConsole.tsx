@@ -1,5 +1,30 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 
+export type SoloWorldId = 'default' | 'city';
+
+export interface SoloWorldSlotInfo {
+  world: SoloWorldId;
+  sectorCode: string;
+  label: string;
+  leftState: 'LOCK' | 'RELEASE';
+  rightState: 'LOCK' | 'RELEASE';
+}
+
+export function resolveSoloWorldFromSwitches(leftRelease: boolean, rightRelease: boolean): SoloWorldSlotInfo {
+  const leftState = leftRelease ? 'RELEASE' : 'LOCK';
+  const rightState = rightRelease ? 'RELEASE' : 'LOCK';
+  if (!leftRelease && !rightRelease) {
+    return { world: 'default', sectorCode: 'WORLD 01', label: 'ISLANDS // DEFAULT', leftState, rightState };
+  }
+  if (!leftRelease && rightRelease) {
+    return { world: 'city', sectorCode: 'WORLD 02', label: 'CITYSCAPE // METRO', leftState, rightState };
+  }
+  if (leftRelease && !rightRelease) {
+    return { world: 'default', sectorCode: 'WORLD 03', label: 'STANDBY // DEFAULT', leftState, rightState };
+  }
+  return { world: 'default', sectorCode: 'WORLD 04', label: 'STANDBY // DEFAULT', leftState, rightState };
+}
+
 export interface SoloLaunchConsoleHandle {
   handleControllerAPress: () => void;
   handleControllerARelease: () => void;
@@ -11,7 +36,8 @@ export interface SoloLaunchConsoleHandle {
 }
 
 interface SoloLaunchConsoleProps {
-  onLaunch: () => void;
+  onLaunch: (world: SoloWorldId) => void;
+  onWorldChange?: (world: SoloWorldId) => void;
   onActivity?: () => void;
 }
 
@@ -141,15 +167,13 @@ function drawCrtOverlay(
 }
 
 export const SoloLaunchConsole = React.forwardRef<SoloLaunchConsoleHandle, SoloLaunchConsoleProps>(
-  function SoloLaunchConsole({ onLaunch, onActivity }, ref) {
+  function SoloLaunchConsole({ onLaunch, onWorldChange, onActivity }, ref) {
     const [ready, setReady] = useState(assetsReady);
     const [sw1, setSw1] = useState(false);
     const [sw2, setSw2] = useState(false);
     const [guardOpen, setGuardOpen] = useState(false);
     const [holdingFire, setHoldingFire] = useState(false);
     const [launched, setLaunched] = useState(false);
-    const [flashSw1, setFlashSw1] = useState(false);
-    const [flashSw2, setFlashSw2] = useState(false);
 
     const storyCanvasRef = useRef<HTMLCanvasElement | null>(null);
     const lampRefs = useRef<(HTMLSpanElement | null)[]>([]);
@@ -166,10 +190,11 @@ export const SoloLaunchConsole = React.forwardRef<SoloLaunchConsoleHandle, SoloL
     launchedRef.current = launched;
     const holdProgressRef = useRef(0);
 
-    const flashTimerRef = useRef<number | null>(null);
     const clockStartRef = useRef(performance.now());
     const onLaunchRef = useRef(onLaunch);
     onLaunchRef.current = onLaunch;
+    const onWorldChangeRef = useRef(onWorldChange);
+    onWorldChangeRef.current = onWorldChange;
     const onActivityRef = useRef(onActivity);
     onActivityRef.current = onActivity;
 
@@ -191,28 +216,14 @@ export const SoloLaunchConsole = React.forwardRef<SoloLaunchConsoleHandle, SoloL
       };
     }, [ready]);
 
-    const triggerValidationFlash = () => {
-      setFlashSw1(!sw1Ref.current);
-      setFlashSw2(!sw2Ref.current);
-      if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
-      flashTimerRef.current = window.setTimeout(() => {
-        flashTimerRef.current = null;
-        setFlashSw1(false);
-        setFlashSw2(false);
-      }, 1150);
-    };
-
-    const isArmedReady = () => sw1Ref.current && sw2Ref.current;
+    useEffect(() => {
+      const slot = resolveSoloWorldFromSwitches(sw1, sw2);
+      onWorldChangeRef.current?.(slot.world);
+    }, [sw1, sw2]);
 
     const tryToggleGuard = (targetOpen: boolean) => {
       onActivityRef.current?.();
       if (launchedRef.current) return;
-      if (targetOpen && !isArmedReady()) {
-        setGuardOpen(false);
-        setHoldingFire(false);
-        triggerValidationFlash();
-        return;
-      }
       setGuardOpen(targetOpen);
       if (!targetOpen) {
         setHoldingFire(false);
@@ -223,12 +234,6 @@ export const SoloLaunchConsole = React.forwardRef<SoloLaunchConsoleHandle, SoloL
     const tryStartHold = () => {
       onActivityRef.current?.();
       if (launchedRef.current) return;
-      if (!isArmedReady()) {
-        setGuardOpen(false);
-        setHoldingFire(false);
-        triggerValidationFlash();
-        return;
-      }
       if (!guardOpenRef.current) return;
       setHoldingFire(true);
     };
@@ -241,25 +246,9 @@ export const SoloLaunchConsole = React.forwardRef<SoloLaunchConsoleHandle, SoloL
       onActivityRef.current?.();
       if (launchedRef.current) return;
       if (which === 1) {
-        setSw1((prev) => {
-          const next = !prev;
-          if (!next && guardOpenRef.current) {
-            setGuardOpen(false);
-            setHoldingFire(false);
-            holdProgressRef.current = 0;
-          }
-          return next;
-        });
+        setSw1((prev) => !prev);
       } else {
-        setSw2((prev) => {
-          const next = !prev;
-          if (!next && guardOpenRef.current) {
-            setGuardOpen(false);
-            setHoldingFire(false);
-            holdProgressRef.current = 0;
-          }
-          return next;
-        });
+        setSw2((prev) => !prev);
       }
     };
 
@@ -299,30 +288,13 @@ export const SoloLaunchConsole = React.forwardRef<SoloLaunchConsoleHandle, SoloL
       },
     }));
 
-    // Clear individual red flash when user flips that switch to RELEASE
-    useEffect(() => {
-      if (sw1 && flashSw1) setFlashSw1(false);
-    }, [sw1, flashSw1]);
-
-    useEffect(() => {
-      if (sw2 && flashSw2) setFlashSw2(false);
-    }, [sw2, flashSw2]);
-
-    useEffect(() => {
-      return () => {
-        if (flashTimerRef.current !== null) {
-          window.clearTimeout(flashTimerRef.current);
-          flashTimerRef.current = null;
-        }
-      };
-    }, []);
-
     // Animation loop for scrolling CRT + Launch charge lamps
     useEffect(() => {
       const dpr = Math.max(2, Math.min(3, window.devicePixelRatio || 1));
       let rafId = 0;
       let lastTime = nowSec();
       let lastFrameTick = -1;
+      let lastSlotKey = '';
       let cachedStoryLines: string[] | null = null;
       let cachedPattern: CanvasPattern | null = null;
       const prevLampOn = new Uint8Array(LAMP_X.length);
@@ -354,8 +326,9 @@ export const SoloLaunchConsole = React.forwardRef<SoloLaunchConsoleHandle, SoloL
               launchedRef.current = true;
               setLaunched(true);
               setHoldingFire(false);
+              const launchWorld = resolveSoloWorldFromSwitches(sw1Ref.current, sw2Ref.current).world;
               window.setTimeout(() => {
-                onLaunchRef.current();
+                onLaunchRef.current(launchWorld);
               }, 200);
             }
           } else {
@@ -364,23 +337,51 @@ export const SoloLaunchConsole = React.forwardRef<SoloLaunchConsoleHandle, SoloL
         }
 
         const f = Math.floor(t * 12);
-        if (f === lastFrameTick) {
+        const slotKey = `${sw1Ref.current ? 1 : 0}${sw2Ref.current ? 1 : 0}`;
+        if (f === lastFrameTick && slotKey === lastSlotKey) {
           rafId = window.requestAnimationFrame(frame);
           return;
         }
         lastFrameTick = f;
+        lastSlotKey = slotKey;
 
-        // 1) Scrolling CRT Mission Briefing
+        // 1) Scrolling CRT Mission Briefing + World Switch Telemetry Header
         {
           const W = 220;
           const H = 192;
           const g = ensureCanvas(storyCanvasRef.current, W, H);
           if (g) {
+            const slot = resolveSoloWorldFromSwitches(sw1Ref.current, sw2Ref.current);
             g.clearRect(0, 0, W, H);
             g.fillStyle = `${GREEN}14`;
             g.fillRect(0, 0, W, H);
 
+            // Top world selector header
             g.save();
+            g.shadowColor = GREEN;
+            g.shadowBlur = 4.5;
+            g.fillStyle = GREEN;
+            g.font = `700 9.5px ${MONO}`;
+            g.textBaseline = 'top';
+            g.textAlign = 'left';
+            g.fillText(
+              `L:${sw1Ref.current ? 'REL ' : 'LOCK'} R:${sw2Ref.current ? 'REL ' : 'LOCK'} · ${slot.sectorCode}`,
+              11,
+              8
+            );
+            g.fillStyle = slot.world === 'city' ? AMBER : GREEN;
+            g.shadowColor = slot.world === 'city' ? AMBER : GREEN;
+            g.fillText(`DEST: ${slot.label}`, 11, 20);
+            g.fillStyle = `${GREEN}55`;
+            g.shadowBlur = 0;
+            g.fillRect(11, 33, W - 22, 1);
+            g.restore();
+
+            // Scrolling mission briefing below header
+            g.save();
+            g.beginPath();
+            g.rect(0, 37, W, H - 37);
+            g.clip();
             g.shadowColor = GREEN;
             g.shadowBlur = 4.5;
             g.fillStyle = GREEN;
@@ -392,9 +393,10 @@ export const SoloLaunchConsole = React.forwardRef<SoloLaunchConsoleHandle, SoloL
               cachedStoryLines = wrapLines(g, STORY_MESSAGE, W - 22);
             }
 
+            const viewH = H - 37;
             const lineH = 15.5;
-            const padTop = 10;
-            const totalBlockH = cachedStoryLines.length * lineH + H * 0.55;
+            const padTop = 43;
+            const totalBlockH = cachedStoryLines.length * lineH + viewH * 0.55;
             const speed = 15;
             const offset = (t * speed) % totalBlockH;
 
@@ -402,7 +404,7 @@ export const SoloLaunchConsole = React.forwardRef<SoloLaunchConsoleHandle, SoloL
               const baseY = padTop - offset + pass * totalBlockH;
               for (let i = 0; i < cachedStoryLines.length; i++) {
                 const y = baseY + i * lineH;
-                if (y > -lineH && y < H + 4) {
+                if (y > 37 - lineH && y < H + 4) {
                   g.fillText(cachedStoryLines[i], 11, Math.round(y));
                 }
               }
@@ -452,20 +454,6 @@ export const SoloLaunchConsole = React.forwardRef<SoloLaunchConsoleHandle, SoloL
           aspectRatio: '1500 / 939',
         }}
       >
-        <style>{`
-          @keyframes cockpit-req-flash {
-            0%, 100% {
-              box-shadow: 0 0 0 3px #ff3b30, 0 0 22px 5px rgba(255, 59, 48, 0.95);
-            }
-            50% {
-              box-shadow: 0 0 0 2px rgba(255, 59, 48, 0.35), 0 0 8px 2px rgba(255, 59, 48, 0.35);
-            }
-          }
-          .cockpit-flash-red {
-            animation: cockpit-req-flash 0.28s ease-in-out infinite;
-            border-radius: 16%;
-          }
-        `}</style>
 
         {/* Outer Backing Console Frame (MONITOR SELECT / PNL-09 / 映像) */}
         <img
@@ -518,11 +506,9 @@ export const SoloLaunchConsole = React.forwardRef<SoloLaunchConsoleHandle, SoloL
           type="button"
           role="switch"
           aria-checked={sw1}
-          aria-label="Safety switch 1"
+          aria-label="World select switch 1"
           onClick={() => toggleSwitch(1)}
-          className={`absolute z-20 cursor-pointer touch-manipulation border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-white ${
-            flashSw1 ? 'cockpit-flash-red' : ''
-          }`}
+          className="absolute z-20 cursor-pointer touch-manipulation border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-white"
           style={{
             left: '54.3%',
             top: '13.7%',
@@ -557,11 +543,9 @@ export const SoloLaunchConsole = React.forwardRef<SoloLaunchConsoleHandle, SoloL
           type="button"
           role="switch"
           aria-checked={sw2}
-          aria-label="Safety switch 2"
+          aria-label="World select switch 2"
           onClick={() => toggleSwitch(2)}
-          className={`absolute z-20 cursor-pointer touch-manipulation border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-white ${
-            flashSw2 ? 'cockpit-flash-red' : ''
-          }`}
+          className="absolute z-20 cursor-pointer touch-manipulation border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-white"
           style={{
             left: '73.4%',
             top: '13.7%',
@@ -761,7 +745,6 @@ export const SoloLaunchConsole = React.forwardRef<SoloLaunchConsoleHandle, SoloL
             role="switch"
             aria-checked={guardOpen}
             aria-label="Safety guard"
-            aria-disabled={!sw1 || !sw2}
             className="pointer-events-auto absolute cursor-pointer touch-manipulation rounded-[12%] border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-white"
             style={{
               left: guardOpen ? '22%' : '8%',

@@ -37,7 +37,7 @@ import {
   type GamepadReadOptions,
 } from '../lib/gamepad.ts';
 import type { TimeOfDay, TopGunSettings, ViewMode } from '../settings/schema.ts';
-import { SoloLaunchConsole, type SoloLaunchConsoleHandle } from './SoloLaunchConsole.tsx';
+import { SoloLaunchConsole, type SoloLaunchConsoleHandle, type SoloWorldId } from './SoloLaunchConsole.tsx';
 import {
   GameMenuConsole,
   type GameMenuConsoleHandle,
@@ -540,12 +540,13 @@ export default function FighterJetEject({
     setSoloBountyOpen(true);
     sceneRef.current?.setSoloPreLaunch(true);
   };
-  const dismissSoloBountyPopup = () => {
+  const dismissSoloBountyPopup = (world: SoloWorldId = 'default') => {
     if (!soloBountyOpenRef.current) return;
     soloBountyOpenRef.current = false;
     setSoloBountyOpen(false);
     padLaunchHeldRef.current = false;
     keyLaunchHeldRef.current = false;
+    sceneRef.current?.setSoloWorld(world);
     sceneRef.current?.setSoloPreLaunch(false);
     sceneRef.current?.replayIntro();
     wrapRef.current?.focus({ preventScroll: true });
@@ -1020,6 +1021,7 @@ export default function FighterJetEject({
     const sc = sceneRef.current;
     if (sc) {
       sc.setPlayerModel(playerModelRef.current);
+      sc.setSoloWorld('default');
       if (sc.onlineMode !== 'none') sc.setOnlineMode('none', undefined);
       if (sc.localMp) sc.setLocalMp(false);
       if (sc.eagleShield) sc.setEagleShield(false);
@@ -4789,9 +4791,12 @@ export default function FighterJetEject({
               <SoloLaunchConsole
                 ref={soloConsoleRef}
                 onActivity={() => wakeRef.current()}
-                onLaunch={() => {
+                onWorldChange={(world) => {
+                  sceneRef.current?.setSoloWorld(world);
+                }}
+                onLaunch={(world) => {
                   wakeRef.current();
-                  dismissSoloBountyRef.current();
+                  dismissSoloBountyRef.current(world);
                 }}
               />
             </div>

@@ -28,6 +28,13 @@ import {
   SAM_W, SAM_L, SAM_H, SAM_PIVOT, SAM_PALETTE, decodeSamLauncher,
 } from '../sam-launcher-model.ts'
 import {
+  HELI_W, HELI_L, HELI_H, HELI_PIVOT,
+  HELI_ROTOR_W, HELI_ROTOR_L, HELI_ROTOR_H, HELI_ROTOR_PIVOT,
+  HELI_TR_W, HELI_TR_L, HELI_TR_H, HELI_TR_PIVOT,
+  HELI_MAST_LOCAL, HELI_TAIL_LOCAL, HELI_PALETTE,
+  decodeHelicopter, decodeHeliMainRotor, decodeHeliTailRotor,
+} from '../helicopter-model.ts'
+import {
   XW_W, XW_L, XW_H, XWING_PALETTE, decodeXWing,
   XW_PIVOT_K, XW_PIVOT_Y, XW_ENGINE_A, XW_ENGINE_LO_Y, XW_ENGINE_HI_Y, XW_ENGINE_R, XW_NOZZLE_K,
   XW_WINGTIP_A, XW_WINGTIP_K, XW_WINGTIP_Y,
@@ -50,6 +57,9 @@ import { PILOT_W, PILOT_L, PILOT_H, PILOT_PIVOT, PILOT_SILL, PILOT_RISER, PILOT_
 import { createVoxelPainter, shellOf } from '../voxel-sprite.ts'
 import { createPost } from '../post.ts'
 import { buildCockpit, drawCockpit } from '../cockpit.ts'
+import { CLOUD_ALT_CITY, CITY_MAT_TOP, CITY_MAT_SIDE, generateCityWorld } from '../city-world.ts'
+
+export type SoloWorldId = 'default' | 'city'
 
 export type JetModelId =
   | 'f22'
@@ -876,6 +886,18 @@ export function createScene(initial) {
   // ── SAM missile launcher 3D voxel model (28×24×26)
   const samModel = shellOf(decodeSamLauncher(), SAM_W, SAM_L, SAM_H, SAM_PIVOT)
 
+  // ── Autonomous Rescue Helicopter 3D voxel models (body, 5-blade main rotor, 4-blade tail rotor)
+  const heliGrid = decodeHelicopter()
+  const heliBodyModel = shellOf(heliGrid, HELI_W, HELI_L, HELI_H, HELI_PIVOT)
+  const heliRotorModel = shellOf(decodeHeliMainRotor(), HELI_ROTOR_W, HELI_ROTOR_L, HELI_ROTOR_H, HELI_ROTOR_PIVOT)
+  const heliTailRotorModel = shellOf(decodeHeliTailRotor(), HELI_TR_W, HELI_TR_L, HELI_TR_H, HELI_TR_PIVOT)
+  const heliShadowMask = new Uint8Array(HELI_W * HELI_L)
+  for (let z = 0; z < HELI_H; z++) {
+    for (let o = 0; o < HELI_W * HELI_L; o++) {
+      if (heliGrid[z * HELI_W * HELI_L + o]) heliShadowMask[o] = 1
+    }
+  }
+
   // ── StarWars X-Wing (42×46×14) & TIE Fighter (34×28×26) slices
   const xwSlices = decodeXWing()
   const xwSliceA = []
@@ -1095,6 +1117,11 @@ const af1PalDim = new Uint32Array(96)
   const samPalLit = new Uint32Array(96)
   const samPalDim = new Uint32Array(96)
   const samInkPals = [samPalDim, samPal, samPalLit]
+  const heliPal = new Uint32Array(96) // Rescue Helicopter white/red fuselage, skids & rotors
+  const heliPalLit = new Uint32Array(96)
+  const heliPalDim = new Uint32Array(96)
+  const heliInkPals = [heliPalDim, heliPal, heliPalLit]
+  const HUD_HELI = pack(56, 158, 255)
   const xwingPal = new Uint32Array(96) // Rebel T-65 X-Wing
   const xwingPalLit = new Uint32Array(96)
   const xwingPalDim = new Uint32Array(96)
@@ -1225,6 +1252,20 @@ const af1PalDim = new Uint32Array(96)
       samPalLit[idx] = stepUp ? samPal[idx + 1] : samPal[idx]
       samPalDim[idx] = stepDn ? samPal[idx - 1] : samPal[idx]
     }
+    for (const row of HELI_PALETTE) {
+      const idx = row[0]
+      const fam = row[4]
+      const base = [row[1], row[2], row[3]]
+      const c = fam === 2 ? grade(base, tod, jetAmount * 0.4) : grade(base, tod, jetAmount * 0.65)
+      heliPal[idx] = pack(c[0], c[1], c[2])
+    }
+    for (const row of HELI_PALETTE) {
+      const idx = row[0]
+      const fam = row[4]
+      const shadeable = (fam === 0 && idx >= 3 && idx <= 8) || fam === 1
+      heliPalLit[idx] = shadeable && heliPal[idx + 1] ? heliPal[idx + 1] : heliPal[idx]
+      heliPalDim[idx] = shadeable && ((idx - 1) & 15) > 0 && idx !== 3 && heliPal[idx - 1] ? heliPal[idx - 1] : heliPal[idx]
+    }
     for (const row of XWING_PALETTE) {
       const idx = row[0]
       const fam = row[4]
@@ -1287,8 +1328,9 @@ const af1PalDim = new Uint32Array(96)
     const oc = tod === 'night' ? [44, 64, 118] : grade([13, 15, 26], tod, 0.3)
     outlineCol = pack(oc[0], oc[1], oc[2])
     // world
-    const topSrc = starWars ? SW_MAT_TOP : MAT_TOP
-    const sideSrc = starWars ? SW_MAT_SIDE : MAT_SIDE
+    const cityOn = isCityWorld()
+    const topSrc = starWars ? SW_MAT_TOP : cityOn ? CITY_MAT_TOP : MAT_TOP
+    const sideSrc = starWars ? SW_MAT_SIDE : cityOn ? CITY_MAT_SIDE : MAT_SIDE
     const worldGrade = starWars ? 0.55 : 1
     for (let m = 0; m < NMAT; m++) {
       const t = grade(topSrc[m], tod, worldGrade)
@@ -1344,6 +1386,10 @@ const af1PalDim = new Uint32Array(96)
     // what glows: fire, the engines' nozzles and flames, the sun (or the moon and stars), glints on the sea
     const fl = [[255, 252, 224], [255, 224, 120], [255, 164, 44], [246, 96, 20]]
     const shine = [[sunCol, 1], [sunCol2, 0.95], [sparkB, tod === 'night' ? 0.2 : 0.32], [batwingPal[22], 0.7], [xjetPal[23], 0.7], [megatronPal[38], 0.75], [SW_RED_TRACER[1], 0.85], [SW_GREEN_TRACER[1], 0.85]]
+    if (cityOn) {
+      shine.push([topLit[18], 0.85])
+      if (tod !== 'day') shine.push([topLit[17], 0.75])
+    }
     for (let i = 0; i < 4; i++) {
       shine.push([FIRE[i], 1 - i * 0.2], [pack(fl[i][0], fl[i][1], fl[i][2]), 1 - i * 0.2])
       shine.push([jetPal[53 - i], 0.9 - i * 0.22], [batwingPal[53 - i], 0.9 - i * 0.22], [xjetPal[53 - i], 0.9 - i * 0.22], [xwingPal[53 - i], 0.9 - i * 0.22], [tiePal[53 - i], 0.9 - i * 0.22], [nighthawkPal[53 - i], 0.8 - i * 0.2], [megatronPal[53 - i], 0.95 - i * 0.22], [blueFlamePal[i], 0.9 - i * 0.2])
@@ -1367,6 +1413,7 @@ const af1PalDim = new Uint32Array(96)
   let spawnY = N / 2
 
   function buildWorld() {
+    samSitesSeed = -1
     const rnd = mulberry32((p.seed | 0) * 7919 + 13)
     for (let i = 0; i < nz.length; i++) nz[i] = (rnd() * 256) | 0
 
@@ -1378,6 +1425,48 @@ const af1PalDim = new Uint32Array(96)
     addOctave(E, N, 32, 0.11, rnd)
     addOctave(E, N, 16, 0.05, rnd)
     normalise(E)
+
+    if (isCityWorld()) {
+      const citySpawn = generateCityWorld({
+        N, NSHIFT, NM, E, heightMap, matMap,
+        seed: p.seed | 0, hash8, mulberry32, clamp,
+      })
+      spawnX = citySpawn.spawnX
+      spawnY = citySpawn.spawnY
+      cloudN.fill(0)
+      for (let i = 0; i < 160; i++) {
+        const rank = i & 15
+        const cx = rnd() * NC
+        const cy = rnd() * NC
+        const sc = 0.6 + rnd() * rnd() * 1.15
+        const ang = 0.35 + (rnd() - 0.5) * 1.3
+        const len = (12 + rnd() * 22) * sc
+        const puffs = 4 + ((rnd() * 7) | 0)
+        for (let q = 0; q < puffs; q++) {
+          const t = (q / (puffs - 1)) * 2 - 1
+          const pxc = cx + Math.cos(ang) * t * len + (rnd() - 0.5) * 9 * sc
+          const pyc = cy + Math.sin(ang) * t * len + (rnd() - 0.5) * 9 * sc
+          const r = (6 + rnd() * 8) * sc * (1 - 0.45 * Math.abs(t))
+          const maxT = clamp(Math.round(r * 0.6), 2, CK)
+          const ri = Math.ceil(r)
+          for (let dy = -ri; dy <= ri; dy++) {
+            for (let dx = -ri; dx <= ri; dx++) {
+              const d2 = (dx * dx + dy * dy) / (r * r)
+              if (d2 > 1) continue
+              const tk = Math.max(1, Math.round(Math.sqrt(1 - d2) * maxT))
+              const xx = (Math.round(pxc) + dx) & NCM
+              const yy = (Math.round(pyc) + dy) & NCM
+              const oo = (yy << NCSHIFT) | xx
+              if (tk > (cloudN[oo] & 15)) cloudN[oo] = (rank << 4) | tk
+            }
+          }
+        }
+      }
+      cloudBase.set(cloudN)
+      cutHead = 0
+      cutTail = 0
+      return
+    }
 
     if (starWars) {
       // Tatooine: continuous brown desert sand dunes & stepped sandstone mesas (zero water, zero vegetation, zero clouds)
@@ -1578,6 +1667,10 @@ const af1PalDim = new Uint32Array(96)
   let time = 0
   let introT = 0
   let soloPreLaunch = false
+  let soloWorld: SoloWorldId = 'default'
+  const isCityWorld = () => soloWorld === 'city' && !starWars && !eagleShield && !isMp() && !drill
+  const cloudAltNow = () => (isCityWorld() ? CLOUD_ALT_CITY : CLOUD_ALT)
+  const zTopNow = () => cloudAltNow() + CK
   let spreadNow = p.spread
   let holding = false
   let holdT = 0
@@ -1716,7 +1809,7 @@ const af1PalDim = new Uint32Array(96)
   let muzzleR = 0
   // (a missile: where it is, the way it points, how fast it flies that way, how fast it is still
   // dropping from the wing, and which enemy it is after, if any)
-  const missiles = Array.from({ length: MISSILE_N }, () => ({ on: false, lit: false, sure: false, t: 0, x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: 0, s: 0, drop: 0, target: -1, puff: 0, rooster: false, nighthawk: false, af1: false, flare: -1 }))
+  const missiles = Array.from({ length: MISSILE_N }, () => ({ on: false, lit: false, sure: false, t: 0, x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: 0, s: 0, drop: 0, target: -1, puff: 0, rooster: false, nighthawk: false, af1: false, targetHeli: false, flare: -1 }))
   let missileSide = 1 // … and the missiles one wing, then the other
   let missileWait = 0 // seconds until the next may go
   const blasts = Array.from({ length: BLAST_N }, () => ({ on: false, t: 0, x: 0, y: 0, z: 0, wet: false, size: 1 }))
@@ -1877,6 +1970,7 @@ const af1PalDim = new Uint32Array(96)
   let vapourDue = 0
   let lockOn = -1 // the enemy in the sights: being locked on to, or locked
   let lockP2 = false // true when P1 is locking onto Player 2 in local MP
+  let lockHeli = false // true when P1 is locking onto the AI helicopter
   let lockT = 0 // … and for how long it has been held there
   let kills = 0
   let roosterKills = 0
@@ -1978,6 +2072,7 @@ const af1PalDim = new Uint32Array(96)
     volleyP1: false,
     lockOn: -1,
     lockP1: false,
+    lockHeli: false,
     lockT: 0,
     viewTarget: viewIndex(p.view),
     wChase: [0, 0, 0],
@@ -2028,6 +2123,41 @@ const af1PalDim = new Uint32Array(96)
   }
   p2.jet.p2 = true
   p2.wChase.fill(p2.viewTarget === 1 ? 1 : 0)
+
+  const HELI_RENDER_SCALE = 0.54
+  const heli = {
+    active: false,
+    state: 'fly' as 'fly' | 'approach' | 'landed' | 'takeoff' | 'down' | 'dead',
+    x: 0,
+    y: 0,
+    z: 60,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    yaw: 0,
+    pitch: 0,
+    roll: 0,
+    yawRate: 0,
+    stunt: -1,
+    rotorAngle: 0,
+    tailRotorAngle: 0,
+    rotorRpm: 1,
+    hp: 5,
+    maxHp: 5,
+    wpX: 0,
+    wpY: 0,
+    wpZ: 68,
+    cruiseTimer: 16,
+    landTimer: 0,
+    respawnTimer: 0,
+    stateTime: 0,
+    smokeDue: 0,
+    seed: 1,
+  }
+  function heliRand() {
+    heli.seed = (Math.imul(heli.seed, 1664525) + 1013904223) >>> 0
+    return heli.seed / 4294967296
+  }
   p2.wCock.fill(p2.viewTarget === 2 ? 1 : 0)
   p2.vC = p2.wChase[2]
   p2.vK = p2.wCock[2]
@@ -2629,6 +2759,7 @@ const af1PalDim = new Uint32Array(96)
   syncRooster()
   syncNighthawk()
   syncAF1()
+  syncHeli(true)
   const roundsMax = () => clamp(Math.round(p.ammo), 0, 9999)
   const missilesMax = () => clamp(Math.round(p.missiles), 0, 99)
   const reloadTime = () => clamp(p.reload, 0, 120)
@@ -2947,7 +3078,7 @@ const af1PalDim = new Uint32Array(96)
    * and goes after `target` if there is one. One of a counter-attack (nth 0, 1, 2 …) lights at once,
    * fans out from the others, and then comes round on its target however that turns.
    */
-  function launchMissile(target, nth, owner = 0, targetPlayer = -1) {
+  function launchMissile(target, nth, owner = 0, targetPlayer = -1, targetHeli = false) {
     const isP2 = owner === 2
     if (isP2 ? !p2Armed() : !armed()) return
     const m = missiles.find((o) => !o.on) || missiles.reduce((a, o) => (o.t > a.t ? o : a))
@@ -2992,6 +3123,7 @@ const af1PalDim = new Uint32Array(96)
     m.rooster = false
     m.nighthawk = false
     m.af1 = false
+    m.targetHeli = targetHeli
     m.flare = -1
     if (!isP2) did.launched++
     if (!sure) sound('release', isP2 ? 2 : 1)
@@ -3042,8 +3174,9 @@ const af1PalDim = new Uint32Array(96)
     // (none left on the rails: nothing but a click until they are reloaded)
     if (missileLoad > 0) { sound('empty', 1); return }
     const lockedP2 = isMp() && lockP2 && lockT >= LOCK_TIME && p2.alive
-    const lockedFoe = !lockedP2 && lockOn >= 0 && lockT >= LOCK_TIME ? lockOn : -1
-    launchMissile(lockedFoe, -1, 0, lockedP2 ? 1 : -1)
+    const lockedHeli = !lockedP2 && lockHeli && lockT >= LOCK_TIME && heli.active && heli.state !== 'down' && heli.state !== 'dead'
+    const lockedFoe = !lockedP2 && !lockedHeli && lockOn >= 0 && lockT >= LOCK_TIME ? lockOn : -1
+    launchMissile(lockedFoe, -1, 0, lockedP2 ? 1 : -1, lockedHeli)
     if (missilesMax() > 0 && --missilesLeft <= 0) {
       missilesLeft = 0
       missileLoad = reloadTime()
@@ -3087,7 +3220,8 @@ const af1PalDim = new Uint32Array(96)
    * the cut drifts with them. Answers whether there was cloud where the jet is.
    */
   function cutCloud(x, y, z, r) {
-    if (!p.cloudCut || z < CLOUD_ALT - 3 || z > ZTOP + 3) return false
+    const cAlt = cloudAltNow()
+    if (!p.cloudCut || z < cAlt - 3 || z > cAlt + CK + 3) return false
     const rankMax = Math.round(clamp(p.clouds, 0, 1) * 16)
     if (rankMax <= 0) return false
     const mx = (x - ((time * 7) % NC) + NC) | 0
@@ -3560,7 +3694,8 @@ const af1PalDim = new Uint32Array(96)
           const jx = (cgx * step + (step >> 1)) & NM
           const jy = (cgy * step + (step >> 1)) & NM
           const at = ((jy << NSHIFT) | jx)
-          if (matMap[at] < 4) continue
+          if (matMap[at] < 4 || (isCityWorld() && matMap[at] === 18)) continue
+          if (isCityWorld() && samSites.length >= 8) continue
           samSites.push({
             x: jx,
             y: jy,
@@ -3765,8 +3900,9 @@ const af1PalDim = new Uint32Array(96)
     p2.missileWait = 0.38
     if (p2.missileLoad > 0) { sound('empty', 2); return }
     const lockedP1 = p2.lockP1 && p2.lockT >= LOCK_TIME && mpP1Alive
-    const lockedFoe = !lockedP1 && p2.lockOn >= 0 && p2.lockT >= LOCK_TIME ? p2.lockOn : -1
-    launchMissile(lockedFoe, -1, 2, lockedP1 ? 0 : -1)
+    const lockedHeli = !lockedP1 && p2.lockHeli && p2.lockT >= LOCK_TIME && heli.active && heli.state !== 'down' && heli.state !== 'dead'
+    const lockedFoe = !lockedP1 && !lockedHeli && p2.lockOn >= 0 && p2.lockT >= LOCK_TIME ? p2.lockOn : -1
+    launchMissile(lockedFoe, -1, 2, lockedP1 ? 0 : -1, lockedHeli)
     if (missilesMax() > 0 && --p2.missilesLeft <= 0) {
       p2.missilesLeft = 0
       p2.missileLoad = reloadTime()
@@ -4317,6 +4453,341 @@ const af1PalDim = new Uint32Array(96)
     if (af1Hp > 0 && af1Hp <= af1HullMax() * 0.45 && smokeClock > 0.04) {
       addSmoke(aj.x - Math.sin(aj.yaw) * 14 * sc, aj.y + Math.cos(aj.yaw) * 14 * sc, aj.z, 1.5 * sc + 0.5, 0, 0, 0.55, 1.0, 2)
     }
+  }
+
+  // ── Autonomous AI Rescue Helicopter (roams map, lands randomly on landmasses, can be shot down)
+  function heliVoxelScale() {
+    return HELI_RENDER_SCALE * jetSize()
+  }
+  function heliAnchor() {
+    const ref = jets[0]
+    return ref ? { x: ref.x, y: ref.y } : { x: spawnX, y: spawnY }
+  }
+  function pickHeliFlySpot() {
+    const anc = heliAnchor()
+    const ang = heliRand() * Math.PI * 2
+    const dist = 260 + heliRand() * 680
+    const wx = anc.x + Math.sin(ang) * dist
+    const wy = anc.y - Math.cos(ang) * dist
+    const g = groundAt(wx, wy)
+    const maxHeliZ = isCityWorld() ? CLOUD_ALT_CITY - 8 : Math.max(66, CLOUD_ALT + 28)
+    heli.wpX = wx
+    heli.wpY = wy
+    heli.wpZ = clamp(Math.max(g + 34, 52 + heliRand() * 58), 44, maxHeliZ)
+  }
+  function pickHeliLandSpot(): boolean {
+    const anc = heliAnchor()
+    // Try random island/landmass locations across the world around the active area
+    for (let attempt = 0; attempt < 64; attempt++) {
+      const ang = heliRand() * Math.PI * 2
+      const dist = 160 + heliRand() * 780
+      const wx = anc.x + Math.sin(ang) * dist
+      const wy = anc.y - Math.cos(ang) * dist
+      if (matAt(wx, wy) < 4) continue
+      const hC = groundAt(wx, wy)
+      let allLand = true
+      let minH = hC
+      let maxH = hC
+      for (const [ox, oy] of [[-9, 0], [9, 0], [0, -9], [0, 9]]) {
+        if (matAt(wx + ox, wy + oy) < 4) { allLand = false; break }
+        const nh = groundAt(wx + ox, wy + oy)
+        if (nh < minH) minH = nh
+        if (nh > maxH) maxH = nh
+      }
+      if (!allLand) continue
+      if (maxH - minH > (attempt < 42 ? 6 : 12)) continue
+      heli.wpX = wx
+      heli.wpY = wy
+      heli.wpZ = hC + 0.4
+      return true
+    }
+    // Fallback to any known SAM island site shifted onto our current tile
+    if (samSites.length > 0) {
+      const site = samSites[(heliRand() * samSites.length) | 0]
+      const tx = anc.x + ((((site.x - anc.x) % N) + N * 1.5) % N - N * 0.5)
+      const ty = anc.y + ((((site.y - anc.y) % N) + N * 1.5) % N - N * 0.5)
+      if (matAt(tx, ty) >= 4) {
+        heli.wpX = tx
+        heli.wpY = ty
+        heli.wpZ = groundAt(tx, ty) + 0.4
+        return true
+      }
+    }
+    return false
+  }
+  function syncHeli(forceReset = false) {
+    if (starWars || onlineMode !== 'none') {
+      heli.active = false
+      heli.state = 'dead'
+      lockHeli = false
+      p2.lockHeli = false
+      return
+    }
+    if (!forceReset && heli.active) return
+    heli.active = true
+    heli.seed = ((p.seed | 0) * 48271 + ((time * 1000) | 0) + 9173) >>> 0 || 1337
+    const anc = heliAnchor()
+    const ang = 0.65 + (heliRand() - 0.5) * 1.4
+    const dist = 210 + heliRand() * 140
+    heli.x = anc.x + Math.sin(ang) * dist
+    heli.y = anc.y - Math.cos(ang) * dist
+    const maxHeliZ = isCityWorld() ? CLOUD_ALT_CITY - 8 : Math.max(66, CLOUD_ALT + 28)
+    heli.z = clamp(Math.max(groundAt(heli.x, heli.y) + 38, 62 + heliRand() * 28), 48, maxHeliZ)
+    heli.yaw = wrapAngle(ang + Math.PI * 0.6)
+    heli.pitch = -0.1
+    heli.roll = 0
+    heli.yawRate = 0
+    const sp = clamp(p.speed * 0.42, 26, 56)
+    heli.vx = Math.sin(heli.yaw) * sp
+    heli.vy = -Math.cos(heli.yaw) * sp
+    heli.vz = 0
+    heli.rotorRpm = 1
+    heli.hp = heli.maxHp
+    heli.state = 'fly'
+    heli.cruiseTimer = 10 + heliRand() * 12
+    heli.landTimer = 0
+    heli.respawnTimer = 0
+    heli.stateTime = 0
+    heli.smokeDue = 0
+    lockHeli = false
+    p2.lockHeli = false
+    pickHeliFlySpot()
+  }
+  function damageHeli(damage = 1, ownerCh = 1) {
+    if (!heli.active || heli.state === 'down' || heli.state === 'dead') return
+    heli.hp = Math.max(0, heli.hp - damage)
+    const gScale = heliVoxelScale()
+    for (let k = 0; k < 4; k++) {
+      addDebris(
+        heli.x,
+        heli.y,
+        heli.z + 10 * gScale,
+        heli.vx * 0.4 + (hash8(k * 29 + smokeHead) - 128) * 0.55,
+        heli.vy * 0.4 + (hash8(k * 17 + 9) - 128) * 0.55,
+        24 + hash8(k * 11) * 0.25,
+        4,
+      )
+    }
+    if (heli.hp > 0) {
+      sound('hit', ownerCh)
+      return
+    }
+    if (lockHeli) { lockHeli = false; lockT = 0 }
+    if (p2.lockHeli) { p2.lockHeli = false; p2.lockT = 0 }
+    for (const m of missiles) if (m.targetHeli) m.targetHeli = false
+    const ground = groundAt(heli.x, heli.y)
+    if (heli.z - ground < 7) {
+      blastAt(heli.x, heli.y, ground + 2, 1.6, 'kill', ownerCh)
+      for (let k = 0; k < 8; k++) {
+        addDebris(heli.x, heli.y, ground + 2, (hash8(k * 41 + 3) - 128) * 0.85, (hash8(k * 23 + 7) - 128) * 0.85, 34 + hash8(k * 13) * 0.35, k & 1)
+      }
+      heli.state = 'dead'
+      heli.respawnTimer = 18
+    } else {
+      blastAt(heli.x, heli.y, heli.z + 8 * gScale, 1.15, 'kill', ownerCh)
+      heli.state = 'down'
+      heli.vz = Math.min(heli.vz, -12)
+      heli.stateTime = 0
+      heli.smokeDue = 0
+    }
+  }
+  function stepHeli(dt) {
+    if (starWars || onlineMode !== 'none') {
+      if (heli.active) {
+        heli.active = false
+        heli.state = 'dead'
+      }
+      return
+    }
+    if (!heli.active) syncHeli(true)
+    if (heli.state === 'dead') {
+      heli.respawnTimer -= dt
+      if (heli.respawnTimer <= 0) syncHeli(true)
+      return
+    }
+
+    // Spin main and tail rotors smoothly based on RPM
+    heli.rotorAngle = (heli.rotorAngle + dt * (22 * heli.rotorRpm + 0.6)) % (Math.PI * 2)
+    heli.tailRotorAngle = (heli.tailRotorAngle + dt * (34 * heli.rotorRpm + 0.8)) % (Math.PI * 2)
+
+    const gScale = heliVoxelScale()
+    const centerZ = heli.z + 10 * gScale
+    const groundNow = groundAt(heli.x, heli.y)
+
+    if (heli.state === 'down') {
+      heli.stateTime += dt
+      heli.vz -= 68 * dt
+      heli.vx *= Math.exp(-dt * 0.5)
+      heli.vy *= Math.exp(-dt * 0.5)
+      heli.x += heli.vx * dt
+      heli.y += heli.vy * dt
+      heli.z += heli.vz * dt
+      heli.pitch += (-0.85 - heli.pitch) * (1 - Math.exp(-dt * 2.2))
+      heli.roll += 4.2 * dt
+      heli.rotorRpm *= Math.exp(-dt * 1.8)
+      heli.smokeDue -= dt
+      if (heli.smokeDue <= 0) {
+        heli.smokeDue = 0.03
+        addSmoke(heli.x, heli.y, centerZ, 2.1 * gScale + 1.1, 0, 0, 0.82, 1.5, 2)
+        if (smokeHead & 1) addDebris(heli.x, heli.y, centerZ, heli.vx * 0.25, heli.vy * 0.25, heli.vz + 12, 4)
+      }
+      const gHit = groundAt(heli.x, heli.y)
+      if (heli.z <= gHit + 1.2 || heli.stateTime > 8) {
+        blastAt(heli.x, heli.y, gHit + 1.5, 1.7, matAt(heli.x, heli.y) < 4 ? 'splash' : 'explosion')
+        heli.state = 'dead'
+        heli.respawnTimer = 18
+      }
+      return
+    }
+
+    // Damage smoke when low HP
+    if (heli.hp <= 2) {
+      heli.smokeDue -= dt
+      if (heli.smokeDue <= 0) {
+        heli.smokeDue = 0.075
+        addSmoke(heli.x, heli.y, centerZ, 1.4 * gScale + 0.5, 0, 0, 0.52, 1.0, 2)
+      }
+    }
+
+    // Subtle downwash spray/dust when hovering low over sea or land
+    const agl = heli.z - groundNow
+    if (agl < 22 && heli.rotorRpm > 0.65 && (smokeHead & 3) === 0 && heliRand() < dt * 16) {
+      const m = matAt(heli.x, heli.y)
+      const a = heliRand() * Math.PI * 2
+      const out = 16 + heliRand() * 20
+      addSmoke(heli.x + Math.sin(a) * 4, heli.y - Math.cos(a) * 4, groundNow + 1, 1.3 * gScale + 0.4, Math.sin(a) * out, -Math.cos(a) * out, m < 4 ? 0.55 : 0.38, 0.5, m < 4 ? 1 : 0)
+    }
+
+    // Keep helicopter in the active tiled world copy around the player
+    const anc = heliAnchor()
+    if (Math.abs(heli.x - anc.x) > N * 0.65) {
+      const shiftX = Math.round((anc.x - heli.x) / N) * N
+      heli.x += shiftX
+      heli.wpX += shiftX
+    }
+    if (Math.abs(heli.y - anc.y) > N * 0.65) {
+      const shiftY = Math.round((anc.y - heli.y) / N) * N
+      heli.y += shiftY
+      heli.wpY += shiftY
+    }
+
+    heli.stateTime += dt
+    const cruiseSpeed = clamp(p.speed * 0.42, 26, 60)
+
+    if (heli.state === 'landed') {
+      heli.rotorRpm = Math.max(0.08, heli.rotorRpm - dt * 0.38)
+      heli.vx = 0
+      heli.vy = 0
+      heli.vz = 0
+      heli.z = groundNow + 0.4
+      heli.pitch += (0 - heli.pitch) * (1 - Math.exp(-dt * 5))
+      heli.roll += (0 - heli.roll) * (1 - Math.exp(-dt * 5))
+      heli.yawRate = 0
+      heli.landTimer -= dt
+      if (heli.landTimer <= 0) {
+        heli.state = 'takeoff'
+        heli.stateTime = 0
+      }
+      return
+    }
+
+    if (heli.state === 'takeoff') {
+      heli.rotorRpm = Math.min(1, heli.rotorRpm + dt * 0.55)
+      if (heli.rotorRpm > 0.72) {
+        const climb = 20 * clamp((heli.rotorRpm - 0.72) / 0.28, 0.2, 1)
+        heli.vz += (climb - heli.vz) * (1 - Math.exp(-dt * 4))
+        heli.z += heli.vz * dt
+        heli.pitch += (-0.06 - heli.pitch) * (1 - Math.exp(-dt * 3))
+        heli.vx = Math.sin(heli.yaw) * 10 * clamp((heli.z - groundNow) / 28, 0, 1)
+        heli.vy = -Math.cos(heli.yaw) * 10 * clamp((heli.z - groundNow) / 28, 0, 1)
+        heli.x += heli.vx * dt
+        heli.y += heli.vy * dt
+        if (heli.z >= groundNow + 34 || heli.stateTime > 5) {
+          pickHeliFlySpot()
+          heli.state = 'fly'
+          heli.cruiseTimer = 11 + heliRand() * 12
+          heli.stateTime = 0
+        }
+      }
+      return
+    }
+
+    // 'fly' or 'approach'
+    const dx = heli.wpX - heli.x
+    const dy = heli.wpY - heli.y
+    const dist = Math.hypot(dx, dy)
+    const desiredYaw = dist > 2 ? Math.atan2(dx, -dy) : heli.yaw
+    const yawErr = wrapAngle(desiredYaw - heli.yaw)
+    const wantRate = clamp(yawErr * 1.6, -1.05, 1.05)
+    heli.yawRate += (wantRate - heli.yawRate) * (1 - Math.exp(-dt * 3.8))
+    heli.yaw = wrapAngle(heli.yaw + heli.yawRate * dt)
+
+    let targetSpeed = cruiseSpeed
+    let goalZ = Math.max(groundNow + 26, heli.wpZ)
+    if (heli.state === 'approach') {
+      const landGround = groundAt(heli.wpX, heli.wpY)
+      if (dist < 140) targetSpeed = clamp(dist * 0.36, 5, cruiseSpeed)
+      if (dist > 34) {
+        goalZ = Math.max(groundNow + 18, landGround + 18)
+      } else {
+        goalZ = groundNow + 0.4
+      }
+      if (dist < 14 && Math.abs(heli.z - (groundNow + 0.4)) < 1.8 && matAt(heli.x, heli.y) >= 4) {
+        heli.state = 'landed'
+        heli.landTimer = 6 + heliRand() * 6
+        heli.stateTime = 0
+        heli.vx = 0
+        heli.vy = 0
+        heli.vz = 0
+        heli.z = groundNow + 0.4
+        return
+      }
+      if (heli.stateTime > 26) {
+        // Timed out trying to reach landing spot; resume random cruising
+        pickHeliFlySpot()
+        heli.state = 'fly'
+        heli.cruiseTimer = 10 + heliRand() * 8
+        heli.stateTime = 0
+      }
+    } else {
+      // 'fly': patrol randomly and occasionally land on a random landmass
+      const aheadG = Math.max(
+        groundNow,
+        groundAt(heli.x + Math.sin(heli.yaw) * 45, heli.y - Math.cos(heli.yaw) * 45),
+      )
+      goalZ = Math.max(aheadG + 26, heli.wpZ)
+      heli.cruiseTimer -= dt
+      if (heli.cruiseTimer <= 0) {
+        if (pickHeliLandSpot()) {
+          heli.state = 'approach'
+          heli.stateTime = 0
+        } else {
+          pickHeliFlySpot()
+          heli.cruiseTimer = 9 + heliRand() * 8
+        }
+      } else if (dist < 52 || heli.stateTime > 22) {
+        pickHeliFlySpot()
+        heli.stateTime = 0
+      }
+    }
+
+    const curSpeed = Math.hypot(heli.vx, heli.vy) || targetSpeed * 0.5
+    const nextSpeed = curSpeed + (targetSpeed - curSpeed) * (1 - Math.exp(-dt * 2.2))
+    heli.vx = Math.sin(heli.yaw) * nextSpeed
+    heli.vy = -Math.cos(heli.yaw) * nextSpeed
+    heli.x += heli.vx * dt
+    heli.y += heli.vy * dt
+
+    const climbRate = clamp((goalZ - heli.z) * 1.4, -22, 24)
+    heli.vz += (climbRate - heli.vz) * (1 - Math.exp(-dt * 4))
+    heli.z = Math.max(groundAt(heli.x, heli.y) + 0.4, heli.z + heli.vz * dt)
+
+    const fwdTilt = -0.14 * clamp(nextSpeed / Math.max(1, cruiseSpeed), 0, 1)
+    const targetPitch = clamp(fwdTilt + clamp(heli.vz / 48, -0.15, 0.18), -0.32, 0.22)
+    const targetRoll = clamp(heli.yawRate * 0.42, -0.45, 0.45)
+    heli.pitch += (targetPitch - heli.pitch) * (1 - Math.exp(-dt * 4.5))
+    heli.roll += (targetRoll - heli.roll) * (1 - Math.exp(-dt * 4.5))
+    heli.rotorRpm = Math.min(1, heli.rotorRpm + dt * 1.5)
   }
 
   function stepEnemyFlares(dt) {
@@ -5310,8 +5781,8 @@ const af1PalDim = new Uint32Array(96)
         addSmoke(lead0().x, lead0().y, lead0().z, 1.4 * sc + 0.6, 0, 0, hull <= 1.5 ? 0.7 : 0.45, 1.1, 2)
       }
     }
-    // P1 sights: lock onto nearest/centered target among foes or Player 2
-    if (!armed()) { lockOn = -1; lockP2 = false; lockT = 0 } else {
+    // P1 sights: lock onto nearest/centered target among foes, Player 2, or AI helicopter
+    if (!armed()) { lockOn = -1; lockP2 = false; lockHeli = false; lockT = 0 } else {
       let bestType = 'none'
       let bestIdx = -1
       let bestC = Math.cos(0.4)
@@ -5319,20 +5790,30 @@ const af1PalDim = new Uint32Array(96)
         const cp2 = inSightsJet(jets[0], p2.jet, LOCK_RANGE)
         if (cp2 > bestC) { bestC = cp2; bestType = 'p2' }
       }
+      if (heli.active && heli.state !== 'down' && heli.state !== 'dead') {
+        const ch = inSightsJet(jets[0], heli, LOCK_RANGE)
+        if (ch > bestC) { bestC = ch; bestType = 'heli' }
+      }
       for (let i = 0; i < foes.length; i++) {
         const c = inSights(i, LOCK_RANGE, jets[0])
         if (c > bestC) { bestC = c; bestType = 'foe'; bestIdx = i }
       }
-      const lockedAlready = lockT >= LOCK_TIME && (lockP2 || lockOn >= 0)
+      const lockedAlready = lockT >= LOCK_TIME && (lockP2 || lockHeli || lockOn >= 0)
       if (lockedAlready) {
         const keepC = lockP2
           ? (isMp() && p2.alive ? inSightsJet(jets[0], p2.jet, LOCK_RANGE * 1.25) : -2)
-          : inSights(lockOn, LOCK_RANGE * 1.25, jets[0])
-        if (keepC < Math.cos(0.92)) { lockOn = -1; lockP2 = false; lockT = 0 }
+          : lockHeli
+            ? (heli.active && heli.state !== 'down' && heli.state !== 'dead' ? inSightsJet(jets[0], heli, LOCK_RANGE * 1.25) : -2)
+            : inSights(lockOn, LOCK_RANGE * 1.25, jets[0])
+        if (keepC < Math.cos(0.92)) { lockOn = -1; lockP2 = false; lockHeli = false; lockT = 0 }
       } else {
-        const sameTarget = (bestType === 'p2' && lockP2) || (bestType === 'foe' && !lockP2 && bestIdx === lockOn)
+        const sameTarget =
+          (bestType === 'p2' && lockP2) ||
+          (bestType === 'heli' && lockHeli) ||
+          (bestType === 'foe' && !lockP2 && !lockHeli && bestIdx === lockOn)
         if (!sameTarget) {
           lockP2 = bestType === 'p2'
+          lockHeli = bestType === 'heli'
           lockOn = bestType === 'foe' ? bestIdx : -1
           lockT = 0
         } else if (bestType !== 'none') {
@@ -5549,6 +6030,24 @@ const af1PalDim = new Uint32Array(96)
           }
         }
       }
+      if (!struck && (owner === 0 || owner === 2) && heli.active && heli.state !== 'down' && heli.state !== 'dead') {
+        const gScale = heliVoxelScale()
+        const hcz = heli.z + 10 * gScale
+        const sdx = shots[o] - prevX
+        const sdy = shots[o + 1] - prevY
+        const sdz = shots[o + 2] - prevZ
+        const segLenSq = sdx * sdx + sdy * sdy + sdz * sdz
+        const tClose = segLenSq > 1e-6 ? clamp(((heli.x - prevX) * sdx + (heli.y - prevY) * sdy + (hcz - prevZ) * sdz) / segLenSq, 0, 1) : 0
+        const px = prevX + sdx * tClose
+        const py = prevY + sdy * tClose
+        const pz = prevZ + sdz * tClose
+        const reachH = 14 * gScale + 3
+        if (Math.abs(px - heli.x) < reachH && Math.abs(py - heli.y) < reachH && Math.abs(pz - hcz) < 12 * gScale + 3) {
+          const shotDmg = owner === 0 && (batwing || xjet) && !isMp() ? 3 : 1
+          damageHeli(shotDmg, owner === 2 ? 2 : 1)
+          struck = true
+        }
+      }
       if (struck) { shots[o + 6] = -1e9; continue }
       const gUnder = groundAt(shots[o], shots[o + 1])
       if (shots[o + 2] <= gUnder) {
@@ -5696,9 +6195,34 @@ const af1PalDim = new Uint32Array(96)
             }
             continue
           }
+        } else if (m.targetHeli && heli.active && heli.state !== 'down' && heli.state !== 'dead') {
+          const gScale = heliVoxelScale()
+          const gx = heli.x - m.x
+          const gy = heli.y - m.y
+          const gz = heli.z + 10 * gScale - m.z
+          const far = Math.hypot(gx, gy, gz)
+          const tgo = Math.min(1.2, far / Math.max(60, m.s))
+          const ax = gx + heli.vx * tgo
+          const ay = gy + heli.vy * tgo
+          const al = Math.hypot(ax, ay, gz) || 1
+          const cosA = clamp((m.fx * ax + m.fy * ay + m.fz * gz) / al, -1, 1)
+          const off = Math.acos(cosA)
+          const turn = MISSILE_TURN * up
+          const k = off < 1e-4 ? 1 : Math.min(1, (turn * dt) / off)
+          m.fx += (ax / al - m.fx) * k
+          m.fy += (ay / al - m.fy) * k
+          m.fz += (gz / al - m.fz) * k
+          const fl = Math.hypot(m.fx, m.fy, m.fz) || 1
+          m.fx /= fl; m.fy /= fl; m.fz /= fl
+          if (far < 10 * sc + m.s * dt) {
+            m.on = false
+            damageHeli(99, m.owner === 2 ? 2 : 1)
+            continue
+          }
         } else {
           if (m.target >= 0) m.target = -1
           if (m.targetPlayer >= 0) m.targetPlayer = -1
+          if (m.targetHeli) m.targetHeli = false
         }
         m.puff -= dt
         if (m.puff <= 0 && (burn < MISSILE_BURN || m.sure)) {
@@ -5710,7 +6234,7 @@ const af1PalDim = new Uint32Array(96)
       m.y += m.fy * m.s * dt
       m.z += (m.fz * m.s + m.drop) * dt
       const ground = groundAt(m.x, m.y)
-      if (m.z <= ground + 1 || m.t > (m.target >= 0 || m.targetPlayer >= 0 ? (m.sure ? 8 : 6.5) : 3.4)) {
+      if (m.z <= ground + 1 || m.t > (m.target >= 0 || m.targetPlayer >= 0 || m.targetHeli ? (m.sure ? 8 : 6.5) : 3.4)) {
         m.on = false
         blastAt(m.x, m.y, Math.max(m.z, ground + 1))
       }
@@ -6861,6 +7385,173 @@ function drawAF1Sight(framed) {
   }
 }
 
+  function drawHelicopter() {
+    if (!heli.active || heli.state === 'dead') return
+    if (!project(heli.x, heli.y, heli.z)) return
+    const baseX = prX
+    const baseY = prY
+    const baseM = prM
+    const baseV = prV
+    const gHeli = heliVoxelScale()
+    const voxPx = baseM * gHeli
+    if (voxPx < 0.08) return
+    const ax = axes(heli)
+    const lx = -sunX
+    const ly = -sunY
+    const lz = 1.1
+
+    const setPartPose = (
+      rx: number, ry: number, rz: number,
+      fx: number, fy: number, fz: number,
+      ux: number, uy: number, uz: number,
+      mScale: number,
+    ) => {
+      const xs = [rx, fx, ux]
+      const ys = [ry, fy, uy]
+      const zs = [rz, fz, uz]
+      for (let n = 0; n < 3; n++) {
+        const ex = xs[n]
+        const ey = ys[n]
+        const ez = zs[n]
+        const eV = -(ex * vSin + ey * vCos)
+        pose[n * 3] = mScale * gHeli * (ex * vCos - ey * vSin)
+        pose[n * 3 + 1] = -mScale * gHeli * (ez + vTan * eV)
+        pose[n * 3 + 2] = gHeli * eV
+        lightIn[n] = ex * lx + ey * ly + ez * lz
+      }
+    }
+
+    painter.begin(baseX, baseY, (heliRotorModel.reach + 16) * voxPx)
+
+    // 1. Body cabin, skids & tail boom
+    setPartPose(ax.rx, ax.ry, ax.rz, ax.fx, ax.fy, ax.fz, ax.ux, ax.uy, ax.uz, baseM)
+    const b0 = pose[0], b1 = pose[1], b2 = pose[2]
+    const b3 = pose[3], b4 = pose[4], b5 = pose[5]
+    const b6 = pose[6], b7 = pose[7], b8 = pose[8]
+    painter.add(heliBodyModel, pose, baseX, baseY, 0, lightIn)
+
+    // 2. Spinning 5-blade main rotor on mast (locked to body's affine frame)
+    {
+      const [mlx, mly, mlz] = HELI_MAST_LOCAL
+      const mxPx = baseX + mlx * b0 + mly * b3 + mlz * b6
+      const myPx = baseY + mlx * b1 + mly * b4 + mlz * b7
+      const md = mlx * b2 + mly * b5 + mlz * b8
+      const ca = Math.cos(heli.rotorAngle)
+      const sa = Math.sin(heli.rotorAngle)
+      const rrX = ax.rx * ca + ax.fx * sa
+      const rrY = ax.ry * ca + ax.fy * sa
+      const rrZ = ax.rz * ca + ax.fz * sa
+      const rfX = ax.fx * ca - ax.rx * sa
+      const rfY = ax.fy * ca - ax.ry * sa
+      const rfZ = ax.fz * ca - ax.rz * sa
+      setPartPose(rrX, rrY, rrZ, rfX, rfY, rfZ, ax.ux, ax.uy, ax.uz, baseM)
+      painter.add(heliRotorModel, pose, mxPx, myPx, md, lightIn)
+    }
+
+    // 3. Spinning 4-blade red/charcoal tail rotor on port tail fin (locked to body's affine frame)
+    {
+      const [tlx, tly, tlz] = HELI_TAIL_LOCAL
+      const txPx = baseX + tlx * b0 + tly * b3 + tlz * b6
+      const tyPx = baseY + tlx * b1 + tly * b4 + tlz * b7
+      const td = tlx * b2 + tly * b5 + tlz * b8
+      const ct = Math.cos(heli.tailRotorAngle)
+      const st = Math.sin(heli.tailRotorAngle)
+      const tfX = ax.fx * ct + ax.ux * st
+      const tfY = ax.fy * ct + ax.uy * st
+      const tfZ = ax.fz * ct + ax.uz * st
+      const tuX = ax.ux * ct - ax.fx * st
+      const tuY = ax.uy * ct - ax.fy * st
+      const tuZ = ax.uz * ct - ax.fz * st
+      setPartPose(ax.rx, ax.ry, ax.rz, tfX, tfY, tfZ, tuX, tuY, tuZ, baseM)
+      painter.add(heliTailRotorModel, pose, txPx, tyPx, td, lightIn)
+    }
+
+    painter.end(fb, zbuf, W, H, baseV - 0.5, heliInkPals, outlineCol, 1.5 * gHeli)
+
+    // Subtle high-RPM rotor motion blur disc arcs
+    if (heli.rotorRpm > 0.7 && voxPx > 0.25) {
+      const blurCol = heliPal[8]
+      const [mlx, mly, mlz] = HELI_MAST_LOCAL
+      const mxPx = baseX + mlx * b0 + mly * b3 + mlz * b6
+      const myPx = baseY + mlx * b1 + mly * b4 + mlz * b7
+      const md = mlx * b2 + mly * b5 + mlz * b8
+      for (const radVox of [43, 36]) {
+        const nPts = 36
+        for (let i = 0; i < nPts; i++) {
+          const a = (i / nPts) * Math.PI * 2 + heli.rotorAngle
+          const cs = Math.cos(a)
+          const sn = Math.sin(a)
+          const px = Math.round(mxPx + (cs * b0 + sn * b3) * radVox)
+          const py = Math.round(myPx + (cs * b1 + sn * b4) * radVox)
+          const pv = baseV + md + (cs * b2 + sn * b5) * radVox
+          if (px < 0 || py < 0 || px >= W || py >= H) continue
+          const at = py * W + px
+          if (zbuf[at] < pv - 1) continue
+          fb[at] = blend(fb[at], blurCol, radVox === 43 ? 48 : 34)
+        }
+      }
+    }
+  }
+
+  function drawHeliSight(framed, viewerIdx = 0) {
+    if (!heli.active || heli.state === 'down' || heli.state === 'dead') return
+    const gScale = heliVoxelScale()
+    const cz = heli.z + 10 * gScale
+    const seen = project(heli.x, heli.y, cz)
+    const x = Math.round(prX)
+    const y = Math.round(prY)
+    const on = seen && x > 6 && y > 6 && x < W - 6 && y < H - 6
+    const far = -1e9
+    const isP2View = viewerIdx === 1
+    const vArmed = isP2View ? p2Armed() : armed()
+    const isLocking = isP2View ? p2.lockHeli : lockHeli
+    const vLockT = isP2View ? p2.lockT : lockT
+
+    if (!on) {
+      if (!framed) return
+      const dx = heli.x - cam.x
+      const dy = heli.y - cam.y
+      let vx = seen ? prX - (W >> 1) : dx * vCos - dy * vSin
+      let vy = seen ? prY - (H >> 1) : dx * vSin + dy * vCos
+      const k = Math.min((W / 2 - 7) / Math.max(1, Math.abs(vx)), (H / 2 - 7) / Math.max(1, Math.abs(vy)))
+      vx = Math.round((W >> 1) + vx * k)
+      vy = Math.round((H >> 1) + vy * k)
+      box(vx - 3, vy - 3, vx + 4, vy + 4, outlineCol, far)
+      box(vx - 2, vy - 2, vx + 3, vy + 3, HUD_HELI, far)
+      return
+    }
+
+    const size = Math.max(8, Math.round(HELI_L * 0.36 * gScale * prM))
+    const top = y - size - 3
+    thread(x - 4, top - 4, x, top, HUD_HELI, far, 256)
+    thread(x + 4, top - 4, x, top, HUD_HELI, far, 256)
+    thread(x - 4, top - 5, x, top - 1, HUD_HELI, far, 256)
+    thread(x + 4, top - 5, x, top - 1, HUD_HELI, far, 256)
+
+    if (isLocking && vArmed) {
+      const locked = vLockT >= LOCK_TIME
+      const u = clamp(vLockT / LOCK_TIME, 0, 1)
+      const h = Math.round(size * (locked ? 1 : 2 - u))
+      const c = Math.max(3, Math.round(h * 0.45))
+      const col = locked ? HUD_LOCK : HUD_SEEK
+      if (locked || ((time * 14) | 0) % 2 === 0) {
+        for (let sx = -1; sx <= 1; sx += 2) {
+          for (let sy = -1; sy <= 1; sy += 2) {
+            thread(x + sx * h, y + sy * h, x + sx * (h - c), y + sy * h, col, far, 256)
+            thread(x + sx * h, y + sy * h, x + sx * h, y + sy * (h - c), col, far, 256)
+          }
+        }
+      }
+      if (locked) {
+        const d = Math.round(h * (0.55 + 0.1 * Math.sin(time * 14)))
+        thread(x - d, y, x, y - d, col, far, 256)
+        thread(x, y - d, x + d, y, col, far, 256)
+        thread(x + d, y, x, y + d, col, far, 256)
+        thread(x, y + d, x - d, y, col, far, 256)
+      }
+    }
+  }
+
   /**
    * A missile is coming: two rings round the jet (round the middle of the glass, from the seat).
    * The outer one closes on the inner as the missile closes on the jet, with a mark on it on the
@@ -7472,8 +8163,8 @@ function drawAF1Sight(framed) {
             p2.gunSide = -p2.gunSide
           }
         } else p2.gunDue = 0
-        // P2 target lock (onto P1 or foes)
-        if (!p2Armed()) { p2.lockOn = -1; p2.lockP1 = false; p2.lockT = 0 } else {
+        // P2 target lock (onto P1, AI helicopter, or foes)
+        if (!p2Armed()) { p2.lockOn = -1; p2.lockP1 = false; p2.lockHeli = false; p2.lockT = 0 } else {
           let bestType = 'none'
           let bestIdx = -1
           let bestC = Math.cos(0.4)
@@ -7481,20 +8172,30 @@ function drawAF1Sight(framed) {
             const cp1 = inSightsJet(j, jets[0], LOCK_RANGE)
             if (cp1 > bestC) { bestC = cp1; bestType = 'p1' }
           }
+          if (heli.active && heli.state !== 'down' && heli.state !== 'dead') {
+            const ch = inSightsJet(j, heli, LOCK_RANGE)
+            if (ch > bestC) { bestC = ch; bestType = 'heli' }
+          }
           for (let i = 0; i < foes.length; i++) {
             const c = inSights(i, LOCK_RANGE, j)
             if (c > bestC) { bestC = c; bestType = 'foe'; bestIdx = i }
           }
-          const lockedAlready = p2.lockT >= LOCK_TIME && (p2.lockP1 || p2.lockOn >= 0)
+          const lockedAlready = p2.lockT >= LOCK_TIME && (p2.lockP1 || p2.lockHeli || p2.lockOn >= 0)
           if (lockedAlready) {
             const keepC = p2.lockP1
               ? (mpP1Alive ? inSightsJet(j, jets[0], LOCK_RANGE * 1.25) : -2)
-              : inSights(p2.lockOn, LOCK_RANGE * 1.25, j)
-            if (keepC < Math.cos(0.9)) { p2.lockOn = -1; p2.lockP1 = false; p2.lockT = 0 }
+              : p2.lockHeli
+                ? (heli.active && heli.state !== 'down' && heli.state !== 'dead' ? inSightsJet(j, heli, LOCK_RANGE * 1.25) : -2)
+                : inSights(p2.lockOn, LOCK_RANGE * 1.25, j)
+            if (keepC < Math.cos(0.9)) { p2.lockOn = -1; p2.lockP1 = false; p2.lockHeli = false; p2.lockT = 0 }
           } else {
-            const sameTarget = (bestType === 'p1' && p2.lockP1) || (bestType === 'foe' && !p2.lockP1 && bestIdx === p2.lockOn)
+            const sameTarget =
+              (bestType === 'p1' && p2.lockP1) ||
+              (bestType === 'heli' && p2.lockHeli) ||
+              (bestType === 'foe' && !p2.lockP1 && !p2.lockHeli && bestIdx === p2.lockOn)
             if (!sameTarget) {
               p2.lockP1 = bestType === 'p1'
+              p2.lockHeli = bestType === 'heli'
               p2.lockOn = bestType === 'foe' ? bestIdx : -1
               p2.lockT = 0
             } else if (bestType !== 'none') {
@@ -7542,7 +8243,9 @@ function drawAF1Sight(framed) {
         camFloor = top + 5
         const nominal = follow.alt + vLean * back
         let want = Math.max(nominal, camFloor)
-        if (want > CLOUD_ALT - 3 && want < ZTOP + 3) want = cl.z < CLOUD_ALT - 8 ? Math.max(camFloor, CLOUD_ALT - 3) : ZTOP + 3
+        const cAlt = cloudAltNow()
+        const zTopC = cAlt + CK
+        if (want > cAlt - 3 && want < zTopC + 3) want = cl.z < cAlt - 8 ? Math.max(camFloor, cAlt - 3) : zTopC + 3
         fix = want - nominal
       }
       camFix += (fix - camFix) * (1 - Math.exp(-dt * 7))
@@ -7841,6 +8544,7 @@ function drawAF1Sight(framed) {
     stepRooster(dt)
     stepNighthawk(dt)
     stepAF1(dt)
+    stepHeli(dt)
     stepClouds(dt)
     stepWeapons(dt)
     stepWake(dt)
@@ -8024,7 +8728,9 @@ function drawAF1Sight(framed) {
       camFloor = top + 5
       const nominal = follow.alt + vLean * back
       let want = Math.max(nominal, camFloor)
-      if (want > CLOUD_ALT - 3 && want < ZTOP + 3) want = cl.z < CLOUD_ALT - 8 ? Math.max(camFloor, CLOUD_ALT - 3) : ZTOP + 3
+      const cAlt = cloudAltNow()
+      const zTopC = cAlt + CK
+      if (want > cAlt - 3 && want < zTopC + 3) want = cl.z < cAlt - 8 ? Math.max(camFloor, cAlt - 3) : zTopC + 3
       fix = want - nominal
     }
     camFix += (fix - camFix) * (1 - Math.exp(-dt * 7))
@@ -8129,10 +8835,14 @@ function drawAF1Sight(framed) {
     const by = cam.y - Math.floor(cam.y / N) * N + N * 2
     const rankMax = Math.round(clamp(p.clouds, 0, 1) * 16)
     const cloudsOn = !starWars && rankMax > 0
+    const cityOn = isCityWorld()
+    const todNow = activeTod()
+    const cAlt = cloudAltNow()
+    const zTop = cAlt + CK
     const cdx = (time * 7) % NC
     const cdy = (time * 3) % NC
-    const csx = sunX * CLOUD_ALT - cdx + NC
-    const csy = sunY * CLOUD_ALT - cdy + NC
+    const csx = sunX * cAlt - cdx + NC
+    const csy = sunY * cAlt - cdy + NC
     const tW1 = ((time * 6) | 0) & 1023
     const tW2 = ((time * 4) | 0) & 1023
     const tF = (time * 36) | 0
@@ -8147,11 +8857,14 @@ function drawAF1Sight(framed) {
         for (const sp of srvPlayers) if (sp.alive && !sp.ghost && !sp.jet.away) casting.push(sp.jet)
       } else if (isLocalMp() && p2.alive && !p2.jet.away) casting.push(p2.jet)
       if (isLocalMp() && p2.wreck) casting.push(p2.wreck)
+      if (heli.active && heli.state !== 'dead' && !starWars && onlineMode === 'none') casting.push(heli)
       for (let i = 0; i < casting.length && nShadow < 8; i++) {
         const jet = casting[i]
         if (jet.away) continue
         const j = nShadow
         const ax = axes(jet)
+        const isHeliShadow = jet === heli
+        const scShadow = isHeliShadow ? heliVoxelScale() : jetSize()
         sjx[j] = bx + (jet.x - cam.x) + sx * jet.z
         sjy[j] = by + (jet.y - cam.y) + sy * jet.z
         const cs = Math.cos(jet.yaw)
@@ -8160,8 +8873,8 @@ function drawAF1Sight(framed) {
         sry[j] = sn
         sfx[j] = sn
         sfy[j] = -cs
-        sic[j] = 1 / (Math.max(0.3, Math.abs(ax.cr)) * jetSize())
-        sModel[j] = jet.nighthawk ? 5 : jet.megatron ? 6 : jet.xwing ? 2 : jet.tie ? 3 : (jet.xjet || isSr71(jet)) ? 4 : jet.batwing ? 1 : 0
+        sic[j] = 1 / (Math.max(0.3, Math.abs(ax.cr)) * scShadow)
+        sModel[j] = isHeliShadow ? 7 : jet.nighthawk ? 5 : jet.megatron ? 6 : jet.xwing ? 2 : jet.tie ? 3 : (jet.xjet || isSr71(jet)) ? 4 : jet.batwing ? 1 : 0
         nShadow++
       }
     }
@@ -8186,7 +8899,7 @@ function drawAF1Sight(framed) {
     const nearest = q > 0 ? -0.85 / q : -1e9
     const camHigh = q > 0 ? A + tn / q : 1e9
     const dn = S * tn + q * below
-    let v = camHigh > ZTOP + 1 && dn > 1e-6 ? Math.max(nearest, (S * (A - ZTOP) - below) / dn - 2) : nearest
+    let v = camHigh > zTop + 1 && dn > 1e-6 ? Math.max(nearest, (S * (A - zTop) - below) / dn - 2) : nearest
     // from higher up it sees further, and the haze starts further out
     const viewDist = VIEW_DIST + 3 * A
     const fogStart = FOG_START + 2 * A
@@ -8196,7 +8909,7 @@ function drawAF1Sight(framed) {
     let den = 1 + q * v
     let m = S / den
     let R = Cy - m * (tn * v - A) + EPS
-    for (let z = 0; z <= ZTOP; z++) rowNow[z] = Math.floor(R - m * z)
+    for (let z = 0; z <= zTop; z++) rowNow[z] = Math.floor(R - m * z)
     const rowsK = S * (tn + q * A)
     for (let guard = 0; v < vEnd && guard < 4000; guard++) {
       // one step deeper: about one screen row of sea, never coarser than a few pixels across
@@ -8208,7 +8921,7 @@ function drawAF1Sight(framed) {
       den = 1 + q * v
       m = S / den
       R = Cy - m * (tn * v - A) + EPS
-      for (let z = 0; z <= ZTOP; z++) {
+      for (let z = 0; z <= zTop; z++) {
         rowPrev[z] = rowNow[z]
         rowNow[z] = Math.floor(R - m * z)
       }
@@ -8228,12 +8941,12 @@ function drawAF1Sight(framed) {
       wx += ax * colLo
       wy += ay * colLo
       for (let px = colLo; px < colHi; px++, wx += ax, wy += ay) {
-        // clouds: a stack of up to CK layers floating at CLOUD_ALT
+        // clouds: a stack of up to CK layers floating at cAlt
         if (cloudsOn) {
           const cv = _cn[((((wy - cdy + NC) | 0) & NCM) << NCSHIFT) | (((wx - cdx + NC) | 0) & NCM)]
           if (cv !== 0 && cv >> 4 < rankMax) {
             const tk = cv & 15
-            const zt = CLOUD_ALT + tk - 1
+            const zt = cAlt + tk - 1
             let y0 = rowNow[zt]
             let y1 = rowPrev[zt]
             if (y0 < rowLo) y0 = rowLo
@@ -8249,8 +8962,8 @@ function drawAF1Sight(framed) {
               }
             }
             // its underside, when the camera is below the clouds
-            let u0 = rowPrev[CLOUD_ALT]
-            let u1 = rowNow[CLOUD_ALT]
+            let u0 = rowPrev[cAlt]
+            let u1 = rowNow[cAlt]
             if (u0 < u1) {
               if (u0 < rowLo) u0 = rowLo
               if (u1 > rowHi) u1 = rowHi
@@ -8262,8 +8975,8 @@ function drawAF1Sight(framed) {
               }
             }
             for (let k = tk - 2; k >= 0; k--) {
-              let ya = rowPrev[CLOUD_ALT + k + 1]
-              let yb = rowPrev[CLOUD_ALT + k]
+              let ya = rowPrev[cAlt + k + 1]
+              let yb = rowPrev[cAlt + k]
               if (ya < rowLo) ya = rowLo
               if (yb > rowHi) yb = rowHi
               if (ya >= yb) continue
@@ -8322,6 +9035,11 @@ function drawAF1Sight(framed) {
                 const i = Math.floor(a + MG_W / 2)
                 const k = Math.floor(MG_PIV_K - b + 0.5)
                 if (i >= 0 && i < MG_W && k >= 0 && k < MG_L && mgShadowMask[k * MG_W + i] === 1) { shade = 1; break }
+              } else if (sModel[j] === 7) {
+                const bh = b / HELI_RENDER_SCALE
+                const i = Math.floor(a + HELI_W / 2)
+                const k = Math.floor(HELI_PIVOT[1] - bh + 0.5)
+                if (i >= 0 && i < HELI_W && k >= 0 && k < HELI_L && heliShadowMask[k * HELI_W + i] === 1) { shade = 1; break }
               } else {
                 const i = Math.floor(a + JET_W / 2)
                 const k = Math.floor(PIV_K - b + 0.5)
@@ -8344,7 +9062,7 @@ function drawAF1Sight(framed) {
             }
           }
           side = top
-        } else if (mat === 17 || mat === 18) {
+        } else if (!cityOn && (mat === 17 || mat === 18)) {
           const anim = hash8(((gx & 31) * 7 + (((gy - ((time * 26) | 0)) & 63) * 19)) & 255) < 68
           const mEff = anim ? (mat === 17 ? 18 : 17) : mat
           top = shade ? topShade[mEff] : topLit[mEff]
@@ -8360,8 +9078,37 @@ function drawAF1Sight(framed) {
         // the wall of this column, where it starts …
         if (yR < cY) {
           if (yR < rowLo) yR = rowLo
-          for (let y = yR, o = yR * W + px; y < cY; y++, o += W) {
-            if (_fb[o] === 0) { _fb[o] = side; _zb[o] = v }
+          if (cityOn && fine && m >= 0.65 && mat >= 9 && mat <= 14) {
+            const winCol = ((gx ^ gy) & 1) === 0
+            const floorPx = Math.max(2, (m * 2.4 + 0.5) | 0)
+            let winLitCol = todNow !== 'day' ? topLit[17] : mat >= 13 ? sideLit[14] : sideShade[12]
+            let winDimCol = sideShade[12]
+            if (fog > 0) {
+              winLitCol = mixHaze(winLitCol, keep, fog)
+              winDimCol = mixHaze(winDimCol, keep, fog)
+            }
+            for (let y = yR, o = yR * W + px; y < cY; y++, o += W) {
+              if (_fb[o] !== 0) continue
+              let col = side
+              if (winCol) {
+                const relY = y - yR
+                if (relY % floorPx > 0) {
+                  if (todNow === 'day') {
+                    col = mat >= 12 ? winLitCol : winDimCol
+                  } else {
+                    const flIdx = (relY / floorPx) | 0
+                    const wh = (gx * 37 + gy * 73 + flIdx * 19) & 15
+                    col = wh < 6 ? winLitCol : winDimCol
+                  }
+                }
+              }
+              _fb[o] = col
+              _zb[o] = v
+            }
+          } else {
+            for (let y = yR, o = yR * W + px; y < cY; y++, o += W) {
+              if (_fb[o] === 0) { _fb[o] = side; _zb[o] = v }
+            }
           }
           cY = yR
         }
@@ -9189,6 +9936,11 @@ function drawAF1Sight(framed) {
         blips.push(ex * cs + ey * sn, ex * sn - ey * cs)
       }
     }
+    if (heli.active && heli.state !== 'down' && heli.state !== 'dead') {
+      const ex = heli.x - lead.x
+      const ey = heli.y - lead.y
+      blips.push(ex * cs + ey * sn, ex * sn - ey * cs)
+    }
     // where the sun is from the seat: to one side or the other, ahead or behind
     const tod = activeTod()
     const sl = Math.sqrt(sunX * sunX + sunY * sunY) || 1
@@ -9302,16 +10054,21 @@ function drawAF1Sight(framed) {
     if (roosterAlive && roosterJet) order.push({ j: roosterJet, i: 99, d: (roosterJet.x - cam.x) * vSin + (roosterJet.y - cam.y) * vCos })
     if (nighthawkAlive && nighthawkJet) order.push({ j: nighthawkJet, i: 98, d: (nighthawkJet.x - cam.x) * vSin + (nighthawkJet.y - cam.y) * vCos })
     if (af1Alive && af1Jet) order.push({ j: af1Jet, i: 100, d: (af1Jet.x - cam.x) * vSin + (af1Jet.y - cam.y) * vCos })
+    if (heli.active && heli.state !== 'dead') order.push({ j: heli, i: 101, d: (heli.x - cam.x) * vSin + (heli.y - cam.y) * vCos })
     drawFlares()
     drawSamSites()
     order.sort((a, b) => a.d - b.d)
-    for (const e of order) drawJet(e.j, e.i, viewerIdx)
+    for (const e of order) {
+      if (e.i === 101) drawHelicopter()
+      else drawJet(e.j, e.i, viewerIdx)
+    }
     drawWeapons()
     drawPilot()
     drawSights(!rolled, viewerIdx)
     drawRoosterSight(!rolled)
     drawNighthawkSight(!rolled)
     drawAF1Sight(!rolled)
+    drawHeliSight(!rolled, viewerIdx)
     if (rolled) {
       W = w0
       H = h0
@@ -9441,9 +10198,11 @@ function drawAF1Sight(framed) {
     p2.volley = 0
     lockOn = -1
     lockP2 = false
+    lockHeli = false
     lockT = 0
     p2.lockOn = -1
     p2.lockP1 = false
+    p2.lockHeli = false
     p2.lockT = 0
     wreck = null
     p2.wreck = null
@@ -9567,6 +10326,7 @@ function drawAF1Sight(framed) {
     syncNighthawk()
     clearMegatron(true)
     syncAF1()
+    syncHeli(true)
     syncFoes()
   }
 
@@ -9605,6 +10365,7 @@ function drawAF1Sight(framed) {
     volley = 0
     lockOn = -1
     lockP2 = false
+    lockHeli = false
     lockT = 0
     foeGun = 0
     warn = false
@@ -9631,6 +10392,7 @@ function drawAF1Sight(framed) {
     p2.wreck = null
     p2.boom.on = false
     p2.lockP1 = false
+    p2.lockHeli = false
     p2.lockOn = -1
     p2.lockT = 0
     p2.counterT = 0
@@ -9659,6 +10421,7 @@ function drawAF1Sight(framed) {
     syncRooster()
     syncNighthawk()
     syncAF1()
+    syncHeli(true)
     clearStarscream(true)
     clearMegatron(true)
     syncFoes()
@@ -9866,7 +10629,9 @@ function drawAF1Sight(framed) {
       camFloor = top + 5
       const nominal = follow.alt + vLean * back
       let want = Math.max(nominal, camFloor)
-      if (want > CLOUD_ALT - 3 && want < ZTOP + 3) want = cl.z < CLOUD_ALT - 8 ? Math.max(camFloor, CLOUD_ALT - 3) : ZTOP + 3
+      const cAlt = cloudAltNow()
+      const zTopC = cAlt + CK
+      if (want > cAlt - 3 && want < zTopC + 3) want = cl.z < cAlt - 8 ? Math.max(camFloor, cAlt - 3) : zTopC + 3
       fix = want - nominal
     }
     camFix += (fix - camFix) * (1 - Math.exp(-real * 7))
@@ -10141,9 +10906,25 @@ function drawAF1Sight(framed) {
     }
   }
 
+  function setSoloWorld(nextWorld: SoloWorldId) {
+    const normalized: SoloWorldId = nextWorld === 'city' ? 'city' : 'default'
+    const wasCity = isCityWorld()
+    soloWorld = normalized
+    const nowCity = isCityWorld()
+    if (wasCity === nowCity) return
+    rebuildPalettes()
+    buildWorld()
+    rebuildSamSites()
+    if (!isMp() && !eagleShield && !starWars && !drill) {
+      resetSoloMatch()
+    }
+    if (fullW > 0 && fullH > 0) resize(fullW, fullH)
+  }
+
   function setLocalMp(on) {
     const next = !!on
     const wasStarWars = starWars
+    const wasCity = isCityWorld()
     const wasSpecial = batwing || xjet
     if (next) {
       eagleShield = false
@@ -10154,9 +10935,9 @@ function drawAF1Sight(framed) {
       onlineMode = 'none'
       srvPlayers.length = 0
     }
-    if (next === localMp && !wasStarWars && !wasSpecial) return
+    if (next === localMp && !wasStarWars && !wasCity && !wasSpecial) return
     localMp = next
-    if (wasStarWars) {
+    if (wasStarWars || wasCity) {
       rebuildPalettes()
       buildWorld()
       rebuildSamSites()
@@ -10174,6 +10955,7 @@ function drawAF1Sight(framed) {
   function setOnlineMode(mode, cfg) {
     const next = mode === 'server' ? 'server' : 'none'
     const wasStarWars = starWars
+    const wasCity = isCityWorld()
     const wasSpecial = batwing || xjet
     const prevSeed = p.seed
     const prevLand = p.land
@@ -10203,7 +10985,7 @@ function drawAF1Sight(framed) {
       smoke.fill(-1e9)
       foes.length = 0
       syncWingmen()
-      if (wasStarWars || prevSeed !== p.seed || prevLand !== p.land || changed) {
+      if (wasStarWars || wasCity || prevSeed !== p.seed || prevLand !== p.land || changed) {
         rebuildPalettes()
         buildWorld()
         rebuildSamSites()
@@ -10215,7 +10997,7 @@ function drawAF1Sight(framed) {
     } else if (changed && !localMp) {
       debris.fill(-1)
       smoke.fill(-1e9)
-      if (wasStarWars) {
+      if (wasStarWars || wasCity) {
         rebuildPalettes()
         buildWorld()
         rebuildSamSites()
@@ -10227,12 +11009,13 @@ function drawAF1Sight(framed) {
 
   function resetEagleShieldMatch() {
     const wasStarWars = starWars
+    const wasCity = isCityWorld()
     starWars = false
     eagleShield = true
     localMp = false
     onlineMode = 'none'
     srvPlayers.length = 0
-    if (wasStarWars) {
+    if (wasStarWars || wasCity) {
       rebuildPalettes()
       buildWorld()
       rebuildSamSites()
@@ -10250,10 +11033,16 @@ function drawAF1Sight(framed) {
     if (next) {
       resetEagleShieldMatch()
     } else {
+      const was = eagleShield
       eagleShield = false
       eagleOutcome = 'active'
       af1Jet = null
       af1Alive = false
+      if (was && isCityWorld()) {
+        rebuildPalettes()
+        buildWorld()
+        rebuildSamSites()
+      }
       if (!isMp()) resetSoloMatch()
     }
     if (fullW > 0 && fullH > 0) resize(fullW, fullH)
@@ -10372,6 +11161,8 @@ function drawAF1Sight(framed) {
     press,
     release,
     replayIntro,
+    setSoloWorld,
+    get soloWorld() { return soloWorld },
     setSoloPreLaunch(on: boolean) {
       soloPreLaunch = !!on
       if (soloPreLaunch) {
@@ -10565,6 +11356,7 @@ function drawAF1Sight(framed) {
      */
     drill(mode) {
       if (mode === drill) return
+      const wasCity = isCityWorld()
       if (!drill || !mode) {
         foes.length = 0
         clearStarscream(true)
@@ -10602,6 +11394,11 @@ function drawAF1Sight(framed) {
       if (mode === 'attack') foeMissileWait = 2.5
       else if (!mode) foeMissileWait = 16
       drill = mode
+      if (wasCity !== isCityWorld()) {
+        rebuildPalettes()
+        buildWorld()
+        rebuildSamSites()
+      }
       syncFoes()
       for (const f of foes) if (!mode) f.atkT = 9 + f.wob * 2
     },
@@ -10720,7 +11517,7 @@ function drawAF1Sight(framed) {
       // (a missile on its way: 0 none … towards 1 as it closes; 1 while a roll would throw it off)
       audio.slow = slowAmt
       audio.threat = deadP1 || threatT > 90 ? 0 : threatT <= PARRY * 0.85 ? 1 : clamp(1 - threatT / 3.5, 0.05, 0.95)
-      audio.lock = (lockOn === -1 && !lockP2) || !armed() ? 0 : Math.max(0.02, Math.min(1, lockT / LOCK_TIME))
+      audio.lock = (lockOn === -1 && !lockP2 && !lockHeli) || !armed() ? 0 : Math.max(0.02, Math.min(1, lockT / LOCK_TIME))
       return audio
     },
     get audioP2() {
@@ -10740,7 +11537,7 @@ function drawAF1Sight(framed) {
       p2.audio.cloud = p2.alive && p2.inCloud ? 1 : 0
       p2.audio.slow = slowAmt
       p2.audio.threat = !p2.alive || p2.threatT > 90 ? 0 : p2.threatT <= PARRY * 0.85 ? 1 : clamp(1 - p2.threatT / 3.5, 0.05, 0.95)
-      p2.audio.lock = (p2.lockOn < 0 && !p2.lockP1) || !p2Armed() ? 0 : Math.max(0.02, Math.min(1, p2.lockT / LOCK_TIME))
+      p2.audio.lock = (p2.lockOn < 0 && !p2.lockP1 && !p2.lockHeli) || !p2Armed() ? 0 : Math.max(0.02, Math.min(1, p2.lockT / LOCK_TIME))
       return p2.audio
     },
     /** the things that have happened since this was last asked, for the sound; asking empties the list */
