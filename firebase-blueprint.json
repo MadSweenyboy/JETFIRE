@@ -1,0 +1,27 @@
+{
+  "entities": {
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Global admin-controlled game configuration settings.",
+      "type": "object",
+      "properties": {
+        "settings": {
+          "type": "object",
+          "description": "Map of admin-only game setting key/value pairs."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last admin settings update."
+        }
+      },
+      "required": ["settings", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/appConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Global admin-managed configuration document ('global'). Readable by players, writable only by the verified admin Google account."
+    }
+  }
+}
