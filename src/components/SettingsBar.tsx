@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpDown,
   ChevronDown,
@@ -529,6 +529,7 @@ function ControlRow({
 
   if (ctrl.control === 'segmented') {
     const strVal = String(value);
+    const compact = ctrl.options.length >= 4;
     return (
       <div className="flex flex-col gap-1.5">
         <span className="text-[12px] leading-snug text-white/80">{ctrl.label}</span>
@@ -547,7 +548,12 @@ function ControlRow({
                 role="radio"
                 aria-checked={active}
                 onClick={() => onChange(opt)}
-                className={`cursor-pointer rounded-[3px] px-2 py-1 font-mono text-[10px] uppercase tracking-[0.1em] transition-colors whitespace-nowrap ${
+                title={opt}
+                className={`cursor-pointer rounded-[3px] font-mono uppercase transition-colors truncate ${
+                  compact
+                    ? 'px-1 py-1 text-[8.5px] tracking-[0.02em]'
+                    : 'px-2 py-1 text-[10px] tracking-[0.1em]'
+                } ${
                   active
                     ? 'bg-white text-[#141416] font-semibold'
                     : 'text-white/65 hover:bg-white/[0.06] hover:text-white'

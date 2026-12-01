@@ -329,8 +329,6 @@ export class OnlineClientSession {
   private snapshotRing: BufferedSnapshot[] = []
   private baseServerTimeMs = 0
   private hasBaseServerTime = false
-  private baseRecvLocalMs = 0
-  private interpClockLocalMs = 0
   private renderServerMs = 0
   private hasRenderServerMs = false
   private rosterCallsigns = new Map<number, string>()
@@ -534,7 +532,6 @@ export class OnlineClientSession {
   // Called on visibilitychange (when tab resumes) to prevent burst stepping or interp warp
   resetClock(): void {
     this.simAccum = 0
-    this.interpClockLocalMs = this.nowMs()
     this.hasRenderServerMs = false
   }
 
@@ -650,7 +647,6 @@ export class OnlineClientSession {
     const targetTime = this.hasRenderServerMs
       ? this.renderServerMs
       : latestBuf.relServerTimeMs + clamp(now - latestBuf.recvLocalMs, 0, 120) - INTERP_DELAY_MS
-    this.interpClockLocalMs = now
 
     let snapA = latestBuf
     let snapB = latestBuf
@@ -1133,7 +1129,6 @@ export class OnlineClientSession {
     if (!this.hasBaseServerTime) {
       this.hasBaseServerTime = true
       this.baseServerTimeMs = snap.serverTimeMs >>> 0
-      this.baseRecvLocalMs = now
     }
     const relServerTimeMs = ((snap.serverTimeMs >>> 0) - (this.baseServerTimeMs >>> 0)) | 0
 

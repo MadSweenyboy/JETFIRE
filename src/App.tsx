@@ -10,6 +10,7 @@ import {
   type TimeOfDay,
   type TopGunSettings,
   type ViewMode,
+  type WeatherEffect,
 } from './settings/schema.ts';
 
 const STORAGE_KEY = 'topgun-settings-v1';
@@ -330,6 +331,10 @@ function MainApp() {
     setSettings((prev) => (prev.timeOfDay === timeOfDay ? prev : { ...prev, timeOfDay }));
   }, []);
 
+  const handleWeatherChange = useCallback((weather: WeatherEffect) => {
+    setSettings((prev) => (prev.weather === weather ? prev : { ...prev, weather }));
+  }, []);
+
   const handleOpenControllerPanel = useCallback(() => {
     setSettingsOpen(true);
     setOpenControllerSignal((n) => n + 1);
@@ -375,6 +380,7 @@ function MainApp() {
           onOpenControllerPanel={handleOpenControllerPanel}
           onViewChange={handleViewChange}
           onTimeOfDayChange={handleTimeOfDayChange}
+          onWeatherChange={handleWeatherChange}
           onControllerTelemetry={setControllerTelemetry}
           controllerCommandRef={controllerCommandRef}
           replayIntroSignal={replayIntroSignal}

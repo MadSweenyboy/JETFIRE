@@ -43,9 +43,18 @@ export interface CityBuildInput {
   clamp: (v: number, a: number, b: number) => number
 }
 
-export function generateCityWorld(input: CityBuildInput): { spawnX: number; spawnY: number } {
+export interface CityWorldResult {
+  spawnX: number
+  spawnY: number
+  parks: Array<{ x: number; y: number }>
+  tallRoofs: Array<{ x: number; y: number; z: number }>
+}
+
+export function generateCityWorld(input: CityBuildInput): CityWorldResult {
   const { N, NSHIFT, NM, E, heightMap, matMap, seed, hash8, mulberry32, clamp } = input
   const rnd = mulberry32((seed | 0) * 104729 + 317)
+  const parks: Array<{ x: number; y: number }> = []
+  const tallRoofs: Array<{ x: number; y: number; z: number }> = []
 
   // 1. Sculpt tileable harbor bay + winding city river using smooth periodic wave + E
   const isWater = new Uint8Array(N * N)
@@ -181,6 +190,11 @@ export function generateCityWorld(input: CityBuildInput): { spawnX: number; spaw
         stampRect(mx, my, mx, my, Math.min(65, hCrown + 5), 18)
       } else if (w >= 22 && hgt >= 22) {
         stampHelipadH(mx, my, hCrown)
+        const rOff = ((my & NM) << NSHIFT) | (mx & NM)
+        if (!isWater[rOff]) tallRoofs.push({ x: mx & NM, y: my & NM, z: heightMap[rOff] })
+      } else {
+        const rOff = ((my & NM) << NSHIFT) | (mx & NM)
+        if (!isWater[rOff]) tallRoofs.push({ x: mx & NM, y: my & NM, z: heightMap[rOff] })
       }
       return
     }
@@ -206,6 +220,14 @@ export function generateCityWorld(input: CityBuildInput): { spawnX: number; spaw
       } else if (bh2 > 190) {
         // Twin-stepped L/offset tower wing
         stampRect(bx0, by0, bx0 + ((bx1 - bx0) >> 1), by1, Math.min(50, bH + 6), mat, pierMat)
+      }
+      if (bH >= 18 && bx1 - bx0 >= 10 && by1 - by0 >= 10) {
+        const rx = (bx0 + bx1) >> 1
+        const ry = (by0 + by1) >> 1
+        const rOff = ((ry & NM) << NSHIFT) | (rx & NM)
+        if (!isWater[rOff]) {
+          tallRoofs.push({ x: rx & NM, y: ry & NM, z: heightMap[rOff] })
+        }
       }
       return
     }
@@ -291,6 +313,14 @@ export function generateCityWorld(input: CityBuildInput): { spawnX: number; spaw
           const ty = startY + 4 + (th2 % Math.max(8, endY - startY - 8))
           if (Math.hypot(tx - cx, ty - cy) < 8) continue
           stampTree(tx, ty, 2 + (t & 1), 2, 4 + (t % 3))
+        }
+        // Record park lawn clearing offset slightly from central fountain pond so kaiju stands solidly on grass/path
+        const parkSpotX = (cx + 12) & NM
+        const parkSpotY = (cy + 10) & NM
+        if (!isWater[(parkSpotY << NSHIFT) | parkSpotX]) {
+          parks.push({ x: parkSpotX, y: parkSpotY })
+        } else if (!isWater[((cy & NM) << NSHIFT) | (cx & NM)]) {
+          parks.push({ x: cx & NM, y: cy & NM })
         }
         continue
       }
@@ -476,5 +506,5 @@ export function generateCityWorld(input: CityBuildInput): { spawnX: number; spaw
     }
   }
 
-  return { spawnX: clamp(spawnX, 0, NM), spawnY: clamp(spawnY, 0, NM) }
+  return { spawnX: clamp(spawnX, 0, NM), spawnY: clamp(spawnY, 0, NM), parks, tallRoofs }
 }

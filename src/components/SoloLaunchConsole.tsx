@@ -14,15 +14,15 @@ export function resolveSoloWorldFromSwitches(leftRelease: boolean, rightRelease:
   const leftState = leftRelease ? 'RELEASE' : 'LOCK';
   const rightState = rightRelease ? 'RELEASE' : 'LOCK';
   if (!leftRelease && !rightRelease) {
-    return { world: 'default', sectorCode: 'WORLD 01', label: 'ISLANDS // DEFAULT', leftState, rightState };
+    return { world: 'default', sectorCode: 'WORLD 01', label: 'ISLANDS', leftState, rightState };
   }
   if (!leftRelease && rightRelease) {
-    return { world: 'city', sectorCode: 'WORLD 02', label: 'CITYSCAPE // METRO', leftState, rightState };
+    return { world: 'default', sectorCode: 'WORLD 02', label: 'ISLANDS // STANDBY', leftState, rightState };
   }
   if (leftRelease && !rightRelease) {
-    return { world: 'default', sectorCode: 'WORLD 03', label: 'STANDBY // DEFAULT', leftState, rightState };
+    return { world: 'default', sectorCode: 'WORLD 03', label: 'ISLANDS // STANDBY', leftState, rightState };
   }
-  return { world: 'default', sectorCode: 'WORLD 04', label: 'STANDBY // DEFAULT', leftState, rightState };
+  return { world: 'city', sectorCode: 'WORLD 04', label: 'CITY // NEW YORK', leftState, rightState };
 }
 
 export interface SoloLaunchConsoleHandle {

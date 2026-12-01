@@ -13,14 +13,12 @@ import {
   INPUT_RATE_BURST,
   MAX_PLAYERS,
   MAX_ROOMS,
-  OP_EVENT,
   OP_SNAPSHOT,
   PROTOCOL_VERSION,
   RECONNECT_GRACE_MS,
   TICK_DT,
 } from '../shared/constants.ts'
 import {
-  decodeEventBatch,
   decodeInputPacket,
   decodePing,
   decodeSnapshot,

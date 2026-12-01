@@ -80,6 +80,8 @@ const SHOTS = {
   radioOut: [[radioOut1, radioOut2, radioOut3], 0.42],
   starscream: [['/assets/aistudio/Starscream_f95436bc.mp3'], 1],
   starscreamTaunt: [['/assets/aistudio/starscreamtaunt_6f115208.mp3'], 1],
+  godzillaScream: [['/assets/aistudio/Godzilla_Scream_-_Sound_Effect_63825ec3.mp3'], 1],
+  atomicBreath: [['/assets/aistudio/Atomic_breathe_laser_sound_e9474abf.mp3'], 1],
 }
 
  
@@ -450,8 +452,9 @@ export function createSound() {
     }
     glide(chan.beds.get('engine'), s.jet * (0.2 + 0.1 * speed) * (1 + 0.25 * inside) * duck, c)
     glide(chan.beds.get('afterburner'), s.jet * Math.pow(Math.min(1, Math.max(0, s.boost)), 1.3) * 0.5 * duck, c, 0.08)
-    // open air past the pilot's ears; a breath of it over the canopy at speed; more of it in cloud
-    glide(chan.beds.get('wind'), Math.max(s.air * 0.9, s.jet * (0.12 * speed + 0.3 * s.cloud)) * duck, c, 0.25)
+    // open air past the pilot's ears; a breath of it over the canopy at speed; more of it in cloud or storm
+    const stormWind = Math.max(0, Number(s.storm) || 0)
+    glide(chan.beds.get('wind'), Math.max(s.air * 0.9, stormWind * 0.45, s.jet * (0.12 * speed + 0.3 * s.cloud)) * duck, c, 0.25)
     glide(chan.beds.get('alarm'), s.alarm > 0.5 ? 0.3 : 0, c, 0.04)
     // the sights: pips that quicken as the lock comes, then a higher, steady warble
     // (a missile on its way comes before all that: low pips that quicken as it closes, and a
@@ -567,7 +570,7 @@ export function createSound() {
       if (!on || isSilenced()) return
       const c = ctx
       if (!c || !master || c.state !== 'running') {
-        if ((name === 'starscream' || name === 'starscreamTaunt') && typeof Audio !== 'undefined') {
+        if ((name === 'starscream' || name === 'starscreamTaunt' || name === 'godzillaScream' || name === 'atomicBreath') && typeof Audio !== 'undefined') {
           const el = new Audio(SHOTS[name][0][0])
           el.volume = Math.min(1, Math.max(0, level))
           const p = el.play()
@@ -580,6 +583,36 @@ export function createSound() {
       if (name === 'flare') { popFlare(c, targetOut); return }
       // (a whole set: the dispenser's thunk, under the pops that follow one by one)
       if (name === 'flareSet') { flareSalvo(c, targetOut); return }
+      if (name === 'thunder') {
+        const now = c.currentTime
+        const dur = 1.65
+        const n = Math.floor(c.sampleRate * dur)
+        const buf = c.createBuffer(1, n, c.sampleRate)
+        const d = buf.getChannelData(0)
+        let lp = 0
+        for (let i = 0; i < n; i++) {
+          const t = i / c.sampleRate
+          const crack = t < 0.14 ? Math.exp(-t * 18) : 0
+          const rumble = Math.exp(-Math.max(0, t - 0.08) * 1.9) * (0.65 + 0.35 * Math.sin(t * 19))
+          lp = lp * 0.88 + (Math.random() * 2 - 1) * 0.12
+          d[i] = (lp * 2.8 * rumble + (Math.random() * 2 - 1) * 0.45 * crack)
+        }
+        const src = c.createBufferSource()
+        src.buffer = buf
+        const filt = c.createBiquadFilter()
+        filt.type = 'lowpass'
+        filt.frequency.setValueAtTime(1400, now)
+        filt.frequency.exponentialRampToValueAtTime(140, now + dur)
+        const g = c.createGain()
+        g.gain.setValueAtTime(0.001, now)
+        g.gain.linearRampToValueAtTime(0.95 * Math.min(1.5, Math.max(0.2, volScale)), now + 0.025)
+        g.gain.exponentialRampToValueAtTime(0.001, now + dur)
+        src.connect(filt)
+        filt.connect(g)
+        g.connect(targetOut)
+        src.start(now)
+        return
+      }
       if (name === 'nighthawk') {
         const now = c.currentTime
         ;[740, 988, 1318].forEach((hz, idx) => {
@@ -623,7 +656,7 @@ export function createSound() {
       }
       const takes = shots.get(name)
       if (!takes || !takes.length) {
-        if ((name === 'starscream' || name === 'starscreamTaunt') && typeof Audio !== 'undefined') {
+        if ((name === 'starscream' || name === 'starscreamTaunt' || name === 'godzillaScream' || name === 'atomicBreath') && typeof Audio !== 'undefined') {
           const el = new Audio(SHOTS[name][0][0])
           el.volume = Math.min(1, Math.max(0, level))
           const p = el.play()
@@ -659,6 +692,7 @@ export function createSound() {
         cloud: number
         threat: number
         slow: number
+        storm?: number
       },
       s2: {
         boost: number
@@ -675,6 +709,7 @@ export function createSound() {
         cloud: number
         threat: number
         slow: number
+        storm?: number
       } | null = null
     ) {
       const c = ctx

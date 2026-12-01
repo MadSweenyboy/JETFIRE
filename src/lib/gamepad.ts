@@ -620,7 +620,7 @@ export function createGamepadManager() {
     if (inp.flare) out.push(ps ? 'L2 Flare' : 'LT Flare');
     if (inp.thrust > 0.06) out.push(ps ? 'R2 Thrust' : 'RT Thrust');
     if (inp.menu) out.push(ps ? 'Options' : 'Menu');
-    if (inp.train) out.push(ps ? 'Create · Settings' : 'Select · Settings');
+    if (inp.train) out.push(ps ? 'Create · Transform' : 'Select · Transform');
     if (inp.skip) out.push('R3 Skip');
     return out;
   };

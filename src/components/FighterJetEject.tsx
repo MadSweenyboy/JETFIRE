@@ -36,7 +36,7 @@ import {
   type ControllerTelemetry,
   type GamepadReadOptions,
 } from '../lib/gamepad.ts';
-import type { TimeOfDay, TopGunSettings, ViewMode } from '../settings/schema.ts';
+import type { TimeOfDay, TopGunSettings, ViewMode, WeatherEffect } from '../settings/schema.ts';
 import { SoloLaunchConsole, type SoloLaunchConsoleHandle, type SoloWorldId } from './SoloLaunchConsole.tsx';
 import {
   GameMenuConsole,
@@ -81,6 +81,12 @@ interface MegatronHudState {
   aggression: number;
   speed: number;
   tierStreak: number;
+}
+
+interface KaijuHudState {
+  active: boolean;
+  hp: number;
+  hpMax: number;
 }
 
 interface RoosterHudState {
@@ -317,6 +323,7 @@ export interface FighterJetEjectProps extends Partial<TopGunSettings> {
   onOpenControllerPanel?: () => void;
   onViewChange?: (view: ViewMode) => void;
   onTimeOfDayChange?: (timeOfDay: TimeOfDay) => void;
+  onWeatherChange?: (weather: WeatherEffect) => void;
   onControllerTelemetry?: (telemetry: ControllerTelemetry) => void;
   controllerCommandRef?: React.MutableRefObject<ControllerCommandHandle | null>;
   replayIntroSignal?: number;
@@ -339,12 +346,14 @@ export default function FighterJetEject({
   usmilRadio = true,
   usmilRadioVolume = 1,
   timeCycle = 1.5,
+  weatherCycle = 1.8,
   cssLandscape = false,
   settingsOpen = false,
   onToggleSettings,
   onOpenControllerPanel: _onOpenControllerPanel,
   onViewChange,
   onTimeOfDayChange,
+  onWeatherChange,
   onControllerTelemetry,
   controllerCommandRef,
   replayIntroSignal = 0,
@@ -522,6 +531,18 @@ export default function FighterJetEject({
   const megatronAlertSeenRef = useRef(0);
   const [megatronAlertOpen, setMegatronAlertOpen] = useState(false);
   const megatronAlertTimerRef = useRef<number | null>(null);
+  const [godzillaState, setGodzillaState] = useState<KaijuHudState>({
+    active: false,
+    hp: 1000,
+    hpMax: 1000,
+  });
+  const godzillaSigRef = useRef('');
+  const [kingKongState, setKingKongState] = useState<KaijuHudState>({
+    active: false,
+    hp: 200,
+    hpMax: 200,
+  });
+  const kingKongSigRef = useRef('');
   const [soloBountyOpen, setSoloBountyOpen] = useState(false);
   const soloBountyOpenRef = useRef(false);
   const soloConsoleRef = useRef<SoloLaunchConsoleHandle | null>(null);
@@ -692,6 +713,9 @@ export default function FighterJetEject({
   const timeCycleRef = useRef(timeCycle);
   timeCycleRef.current = Math.max(0, Number(timeCycle ?? 1.5));
   const timeCycleElapsedRef = useRef(0);
+  const weatherCycleRef = useRef(weatherCycle);
+  weatherCycleRef.current = Math.max(0, Number(weatherCycle ?? 1.8));
+  const weatherCycleElapsedRef = useRef(0);
   const padOptsRef = useRef<GamepadReadOptions>({
     stick: padStick,
     deadzone: padDeadzone,
@@ -707,6 +731,8 @@ export default function FighterJetEject({
   onViewChangeRef.current = onViewChange;
   const onTimeOfDayChangeRef = useRef(onTimeOfDayChange);
   onTimeOfDayChangeRef.current = onTimeOfDayChange;
+  const onWeatherChangeRef = useRef(onWeatherChange);
+  onWeatherChangeRef.current = onWeatherChange;
   const onTelemetryRef = useRef(onControllerTelemetry);
   onTelemetryRef.current = onControllerTelemetry;
   const lastViewRef = useRef<string>(params.view);
@@ -734,6 +760,25 @@ export default function FighterJetEject({
     }
     sceneRef.current?.setPlayerModel(next);
   };
+  const transformJet = () => {
+    const s = sceneRef.current;
+    if (!s || menuRef.current || pausedRef.current || soloBountyOpenRef.current || onlineLobbyOpenRef.current || intelRef.current) return;
+    const idx = JET_MODEL_OPTIONS.findIndex((m) => m.id === playerModelRef.current);
+    const nextOption = JET_MODEL_OPTIONS[(idx + 1) % JET_MODEL_OPTIONS.length];
+    const transformed = s.transformPlayerModel(nextOption.id);
+    if (!transformed) return;
+    playerModelRef.current = transformed;
+    setPlayerModel(transformed);
+    try {
+      localStorage.setItem('fj-jet-model', transformed);
+    } catch {
+      /* ignore storage errors */
+    }
+    const label = JET_MODEL_OPTIONS.find((m) => m.id === transformed)?.label ?? nextOption.label;
+    setNote({ n: ++noteN.current, text: 'TRANSFORM', sub: label });
+  };
+  const transformJetRef = useRef(transformJet);
+  transformJetRef.current = transformJet;
   const hasStartedModeRef = useRef(false);
   const [menu, setMenu] = useState(true);
   const menuRef = useRef(true);
@@ -972,6 +1017,10 @@ export default function FighterJetEject({
     megatronSigRef.current = '';
     setMegatronAlertOpen(false);
     setMegatronState((prev) => (prev.active ? { ...prev, active: false, hp: 0 } : prev));
+    godzillaSigRef.current = '';
+    setGodzillaState((prev) => (prev.active ? { ...prev, active: false, hp: 0 } : prev));
+    kingKongSigRef.current = '';
+    setKingKongState((prev) => (prev.active ? { ...prev, active: false, hp: 0 } : prev));
     soloBountyOpenRef.current = false;
     setSoloBountyOpen(false);
     padLaunchHeldRef.current = false;
@@ -1953,9 +2002,9 @@ export default function FighterJetEject({
         return 0;
       };
 
-      // Controller Select button toggles Settings panel in any state
+      // Controller Select button transforms the player jet into the next model in the list
       if (train && !pad.train) {
-        onToggleSettingsRef.current?.();
+        transformJetRef.current();
       }
 
       // Online Lobby controller handling (when open)
@@ -2358,6 +2407,28 @@ export default function FighterJetEject({
             onTimeOfDayChangeRef.current?.(nextTod);
           }
         }
+        if (!scene.starWars && !scene.batwing && !scene.xjet && weatherCycleRef.current > 0) {
+          weatherCycleElapsedRef.current += dt;
+          const weatherCycleSec = weatherCycleRef.current * 60;
+          if (weatherCycleElapsedRef.current >= weatherCycleSec) {
+            weatherCycleElapsedRef.current = 0;
+            const curW = (paramsRef.current.weather as WeatherEffect) || 'calm';
+            const nextW: WeatherEffect =
+              curW === 'calm'
+                ? 'rainy'
+                : curW === 'rainy'
+                  ? 'thunderstorm'
+                  : curW === 'thunderstorm'
+                    ? 'tornado'
+                    : 'calm';
+            paramsRef.current.weather = nextW;
+            if (onWeatherChangeRef.current) {
+              onWeatherChangeRef.current(nextW);
+            } else {
+              scene.setParams(paramsRef.current);
+            }
+          }
+        }
       }
 
       noise.setDual(scene.localMp);
@@ -2717,6 +2788,32 @@ export default function FighterJetEject({
             }
             setMegatronAlertOpen(false);
             setMegatronState((prev) => ({ ...prev, active: false, hp: 0, hpMax: mg.hpMax, alertId: mg.alertId }));
+          }
+        }
+      }
+      {
+        const isSoloLive = !scene.localMp && activeOnline === 'none' && !scene.eagleShield && !scene.starWars;
+        const gz = scene.godzillaState;
+        const kk = scene.kingKongState;
+        if (isSoloLive) {
+          const gzSig = `${gz.active}|${gz.hp}|${gz.hpMax}`;
+          if (gzSig !== godzillaSigRef.current) {
+            godzillaSigRef.current = gzSig;
+            setGodzillaState({ active: gz.active, hp: gz.hp, hpMax: gz.hpMax });
+          }
+          const kkSig = `${kk.active}|${kk.hp}|${kk.hpMax}`;
+          if (kkSig !== kingKongSigRef.current) {
+            kingKongSigRef.current = kkSig;
+            setKingKongState({ active: kk.active, hp: kk.hp, hpMax: kk.hpMax });
+          }
+        } else {
+          if (godzillaSigRef.current !== 'off') {
+            godzillaSigRef.current = 'off';
+            setGodzillaState((prev) => ({ ...prev, active: false, hp: 0 }));
+          }
+          if (kingKongSigRef.current !== 'off') {
+            kingKongSigRef.current = 'off';
+            setKingKongState((prev) => ({ ...prev, active: false, hp: 0 }));
           }
         }
       }
@@ -3273,6 +3370,10 @@ export default function FighterJetEject({
   useEffect(() => {
     timeCycleElapsedRef.current = 0;
   }, [params.timeOfDay, timeCycle]);
+
+  useEffect(() => {
+    weatherCycleElapsedRef.current = 0;
+  }, [params.weather, weatherCycle]);
 
   useEffect(() => {
     soundRef.current?.setOn(sound);
@@ -4523,141 +4624,208 @@ export default function FighterJetEject({
             </p>
           )}
 
-          {/* Solo Starscream Boss Hull Bar */}
-          {!eagleShield && !starWars && starscreamState.active && (
-            <div
-              className="pointer-events-none absolute left-1/2 top-[calc(max(16px,env(safe-area-inset-top))_+_3.4rem)] z-10 flex -translate-x-1/2 items-center gap-2 rounded-[4px] border border-[#c084fc]/60 bg-[#120924]/85 px-2.5 py-1.5 font-mono text-[11px] uppercase leading-none tracking-[0.14em] text-white/95 tabular-nums shadow-lg min-[1020px]:top-[max(16px,env(safe-area-inset-top))]"
-              style={{ textShadow: '0 1px 0 rgba(0,0,0,.55)' }}
-              aria-live="polite"
-            >
-              <img
-                src="/assets/aistudio/decepticon_b351dc5d.png"
-                alt="Decepticon"
-                className="h-4 w-4 shrink-0 object-contain"
-                style={{ imageRendering: 'pixelated' }}
-              />
-              <span className="font-bold text-[#e879f9]">Starscream</span>
-              {starscreamState.hpMax <= 24 ? (
-                <span
-                  className="flex items-center gap-[2px]"
-                  aria-label={`Starscream hull ${starscreamState.hp} of ${starscreamState.hpMax}`}
-                >
-                  {Array.from({ length: starscreamState.hpMax }, (_, i) => {
-                    const low = starscreamState.hp <= Math.max(2, Math.floor(starscreamState.hpMax * 0.25));
-                    const warn = starscreamState.hp <= Math.floor(starscreamState.hpMax * 0.5);
-                    return (
+          {/* Solo Boss & City Kaiju Hull Bars */}
+          {!eagleShield &&
+            !starWars &&
+            (starscreamState.active || megatronState.active || godzillaState.active || kingKongState.active) && (
+              <div className="pointer-events-none absolute left-1/2 top-[calc(max(16px,env(safe-area-inset-top))_+_3.4rem)] z-10 flex -translate-x-1/2 flex-col items-center gap-1.5 min-[1020px]:top-[max(16px,env(safe-area-inset-top))]">
+                {starscreamState.active && (
+                  <div
+                    className="flex items-center gap-2 rounded-[4px] border border-[#c084fc]/60 bg-[#120924]/85 px-2.5 py-1.5 font-mono text-[11px] uppercase leading-none tracking-[0.14em] text-white/95 tabular-nums shadow-lg"
+                    style={{ textShadow: '0 1px 0 rgba(0,0,0,.55)' }}
+                    aria-live="polite"
+                  >
+                    <img
+                      src="/assets/aistudio/decepticon_b351dc5d.png"
+                      alt="Decepticon"
+                      className="h-4 w-4 shrink-0 object-contain"
+                      style={{ imageRendering: 'pixelated' }}
+                    />
+                    <span className="font-bold text-[#e879f9]">Starscream</span>
+                    {starscreamState.hpMax <= 24 ? (
                       <span
-                        key={i}
-                        aria-hidden="true"
-                        className="block h-[9px] w-[4px]"
-                        style={{
-                          backgroundColor:
-                            i < starscreamState.hp
-                              ? low
+                        className="flex items-center gap-[2px]"
+                        aria-label={`Starscream hull ${starscreamState.hp} of ${starscreamState.hpMax}`}
+                      >
+                        {Array.from({ length: starscreamState.hpMax }, (_, i) => {
+                          const low = starscreamState.hp <= Math.max(2, Math.floor(starscreamState.hpMax * 0.25));
+                          const warn = starscreamState.hp <= Math.floor(starscreamState.hpMax * 0.5);
+                          return (
+                            <span
+                              key={i}
+                              aria-hidden="true"
+                              className="block h-[9px] w-[4px]"
+                              style={{
+                                backgroundColor:
+                                  i < starscreamState.hp
+                                    ? low
+                                      ? '#ff4a3d'
+                                      : warn
+                                        ? '#f472b6'
+                                        : '#c084fc'
+                                    : 'rgba(255,255,255,.2)',
+                              }}
+                            />
+                          );
+                        })}
+                      </span>
+                    ) : (
+                      <span
+                        className="block h-[9px] w-[6rem] overflow-hidden bg-white/20"
+                        aria-label={`Starscream hull ${starscreamState.hp} of ${starscreamState.hpMax}`}
+                      >
+                        <span
+                          className="block h-full transition-all duration-150"
+                          style={{
+                            width: `${Math.max(0, Math.min(100, (starscreamState.hp / starscreamState.hpMax) * 100))}%`,
+                            backgroundColor:
+                              starscreamState.hp <= starscreamState.hpMax * 0.25
                                 ? '#ff4a3d'
-                                : warn
+                                : starscreamState.hp <= starscreamState.hpMax * 0.5
                                   ? '#f472b6'
-                                  : '#c084fc'
-                              : 'rgba(255,255,255,.2)',
-                        }}
-                      />
-                    );
-                  })}
-                </span>
-              ) : (
-                <span
-                  className="block h-[9px] w-[6rem] overflow-hidden bg-white/20"
-                  aria-label={`Starscream hull ${starscreamState.hp} of ${starscreamState.hpMax}`}
-                >
-                  <span
-                    className="block h-full transition-all duration-150"
-                    style={{
-                      width: `${Math.max(0, Math.min(100, (starscreamState.hp / starscreamState.hpMax) * 100))}%`,
-                      backgroundColor:
-                        starscreamState.hp <= starscreamState.hpMax * 0.25
-                          ? '#ff4a3d'
-                          : starscreamState.hp <= starscreamState.hpMax * 0.5
-                            ? '#f472b6'
-                            : '#c084fc',
-                    }}
-                  />
-                </span>
-              )}
-              <span className="text-[10px] text-[#f5d0fe]">
-                {starscreamState.hp}/{starscreamState.hpMax}
-              </span>
-            </div>
-          )}
+                                  : '#c084fc',
+                          }}
+                        />
+                      </span>
+                    )}
+                    <span className="text-[10px] text-[#f5d0fe]">
+                      {starscreamState.hp}/{starscreamState.hpMax}
+                    </span>
+                  </div>
+                )}
 
-          {/* Solo Megatron Boss Hull Bar (replenishes, persists until eliminated) */}
-          {!eagleShield && !starWars && megatronState.active && (
-            <div
-              className={`pointer-events-none absolute left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-[4px] border border-[#f59e0b]/70 bg-[#1a0d04]/88 px-2.5 py-1.5 font-mono text-[11px] uppercase leading-none tracking-[0.14em] text-white/95 tabular-nums shadow-lg ${
-                starscreamState.active
-                  ? 'top-[calc(max(16px,env(safe-area-inset-top))_+_5.8rem)] min-[1020px]:top-[calc(max(16px,env(safe-area-inset-top))_+_2.4rem)]'
-                  : 'top-[calc(max(16px,env(safe-area-inset-top))_+_3.4rem)] min-[1020px]:top-[max(16px,env(safe-area-inset-top))]'
-              }`}
-              style={{ textShadow: '0 1px 0 rgba(0,0,0,.55)' }}
-              aria-live="polite"
-            >
-              <img
-                src="/assets/aistudio/decepticon_b351dc5d.png"
-                alt="Decepticon"
-                className="h-4 w-4 shrink-0 object-contain"
-                style={{ imageRendering: 'pixelated' }}
-              />
-              <span className="font-bold text-[#fbbf24]">Megatron</span>
-              {megatronState.hpMax <= 24 ? (
-                <span
-                  className="flex items-center gap-[2px]"
-                  aria-label={`Megatron hull ${megatronState.hp} of ${megatronState.hpMax}`}
-                >
-                  {Array.from({ length: megatronState.hpMax }, (_, i) => {
-                    const low = megatronState.hp <= Math.max(3, Math.floor(megatronState.hpMax * 0.25));
-                    const warn = megatronState.hp <= Math.floor(megatronState.hpMax * 0.5);
-                    return (
+                {megatronState.active && (
+                  <div
+                    className="flex items-center gap-2 rounded-[4px] border border-[#f59e0b]/70 bg-[#1a0d04]/88 px-2.5 py-1.5 font-mono text-[11px] uppercase leading-none tracking-[0.14em] text-white/95 tabular-nums shadow-lg"
+                    style={{ textShadow: '0 1px 0 rgba(0,0,0,.55)' }}
+                    aria-live="polite"
+                  >
+                    <img
+                      src="/assets/aistudio/decepticon_b351dc5d.png"
+                      alt="Decepticon"
+                      className="h-4 w-4 shrink-0 object-contain"
+                      style={{ imageRendering: 'pixelated' }}
+                    />
+                    <span className="font-bold text-[#fbbf24]">Megatron</span>
+                    {megatronState.hpMax <= 24 ? (
                       <span
-                        key={i}
-                        aria-hidden="true"
-                        className="block h-[9px] w-[4px]"
-                        style={{
-                          backgroundColor:
-                            i < megatronState.hp
-                              ? low
+                        className="flex items-center gap-[2px]"
+                        aria-label={`Megatron hull ${megatronState.hp} of ${megatronState.hpMax}`}
+                      >
+                        {Array.from({ length: megatronState.hpMax }, (_, i) => {
+                          const low = megatronState.hp <= Math.max(3, Math.floor(megatronState.hpMax * 0.25));
+                          const warn = megatronState.hp <= Math.floor(megatronState.hpMax * 0.5);
+                          return (
+                            <span
+                              key={i}
+                              aria-hidden="true"
+                              className="block h-[9px] w-[4px]"
+                              style={{
+                                backgroundColor:
+                                  i < megatronState.hp
+                                    ? low
+                                      ? '#ff4a3d'
+                                      : warn
+                                        ? '#fb923c'
+                                        : '#fbbf24'
+                                    : 'rgba(255,255,255,.2)',
+                              }}
+                            />
+                          );
+                        })}
+                      </span>
+                    ) : (
+                      <span
+                        className="block h-[9px] w-[7.5rem] overflow-hidden bg-white/20"
+                        aria-label={`Megatron hull ${megatronState.hp} of ${megatronState.hpMax}`}
+                      >
+                        <span
+                          className="block h-full transition-all duration-150"
+                          style={{
+                            width: `${Math.max(0, Math.min(100, (megatronState.hp / megatronState.hpMax) * 100))}%`,
+                            backgroundColor:
+                              megatronState.hp <= megatronState.hpMax * 0.25
                                 ? '#ff4a3d'
-                                : warn
+                                : megatronState.hp <= megatronState.hpMax * 0.5
                                   ? '#fb923c'
-                                  : '#fbbf24'
-                              : 'rgba(255,255,255,.2)',
+                                  : '#fbbf24',
+                          }}
+                        />
+                      </span>
+                    )}
+                    <span className="text-[10px] text-[#fde68a]">
+                      {megatronState.hp}/{megatronState.hpMax}
+                    </span>
+                  </div>
+                )}
+
+                {godzillaState.active && (
+                  <div
+                    className="flex items-center gap-2 rounded-[4px] border border-[#38bdf8]/75 bg-[#061324]/88 px-2.5 py-1.5 font-mono text-[11px] uppercase leading-none tracking-[0.14em] text-white/95 tabular-nums shadow-lg"
+                    style={{ textShadow: '0 1px 0 rgba(0,0,0,.55)' }}
+                    aria-live="polite"
+                  >
+                    <svg className="h-4 w-4 shrink-0 text-[#38bdf8]" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                      <path d="M9 1l2 3-1 1 3 2-2 2 2 2-3 2v2H4v-2l2-3-2-2 2-2-1-2 2-1z" />
+                    </svg>
+                    <span className="font-bold text-[#38bdf8]">Godzilla</span>
+                    <span
+                      className="block h-[9px] w-[8.5rem] overflow-hidden bg-white/20"
+                      aria-label={`Godzilla hull ${godzillaState.hp} of ${godzillaState.hpMax}`}
+                    >
+                      <span
+                        className="block h-full transition-all duration-150"
+                        style={{
+                          width: `${Math.max(0, Math.min(100, (godzillaState.hp / Math.max(1, godzillaState.hpMax)) * 100))}%`,
+                          backgroundColor:
+                            godzillaState.hp <= godzillaState.hpMax * 0.25
+                              ? '#ff4a3d'
+                              : godzillaState.hp <= godzillaState.hpMax * 0.5
+                                ? '#38bdf8'
+                                : '#22d3ee',
                         }}
                       />
-                    );
-                  })}
-                </span>
-              ) : (
-                <span
-                  className="block h-[9px] w-[7.5rem] overflow-hidden bg-white/20"
-                  aria-label={`Megatron hull ${megatronState.hp} of ${megatronState.hpMax}`}
-                >
-                  <span
-                    className="block h-full transition-all duration-150"
-                    style={{
-                      width: `${Math.max(0, Math.min(100, (megatronState.hp / megatronState.hpMax) * 100))}%`,
-                      backgroundColor:
-                        megatronState.hp <= megatronState.hpMax * 0.25
-                          ? '#ff4a3d'
-                          : megatronState.hp <= megatronState.hpMax * 0.5
-                            ? '#fb923c'
-                            : '#fbbf24',
-                    }}
-                  />
-                </span>
-              )}
-              <span className="text-[10px] text-[#fde68a]">
-                {megatronState.hp}/{megatronState.hpMax}
-              </span>
-            </div>
-          )}
+                    </span>
+                    <span className="text-[10px] text-[#bae6fd]">
+                      {godzillaState.hp}/{godzillaState.hpMax}
+                    </span>
+                  </div>
+                )}
+
+                {kingKongState.active && (
+                  <div
+                    className="flex items-center gap-2 rounded-[4px] border border-[#fbbf24]/70 bg-[#1c1610]/88 px-2.5 py-1.5 font-mono text-[11px] uppercase leading-none tracking-[0.14em] text-white/95 tabular-nums shadow-lg"
+                    style={{ textShadow: '0 1px 0 rgba(0,0,0,.55)' }}
+                    aria-live="polite"
+                  >
+                    <svg className="h-4 w-4 shrink-0 text-[#fbbf24]" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                      <path d="M5 2h6l2 3v4l-2 2v3H5v-3L3 9V5l2-3zm1.5 4.5v1.5h1V6.5h-1zm2 0v1.5h1V6.5h-1z" />
+                    </svg>
+                    <span className="font-bold text-[#fbbf24]">King Kong</span>
+                    <span
+                      className="block h-[9px] w-[7.5rem] overflow-hidden bg-white/20"
+                      aria-label={`King Kong hull ${kingKongState.hp} of ${kingKongState.hpMax}`}
+                    >
+                      <span
+                        className="block h-full transition-all duration-150"
+                        style={{
+                          width: `${Math.max(0, Math.min(100, (kingKongState.hp / Math.max(1, kingKongState.hpMax)) * 100))}%`,
+                          backgroundColor:
+                            kingKongState.hp <= kingKongState.hpMax * 0.25
+                              ? '#ff4a3d'
+                              : kingKongState.hp <= kingKongState.hpMax * 0.5
+                                ? '#fb923c'
+                                : '#fbbf24',
+                        }}
+                      />
+                    </span>
+                    <span className="text-[10px] text-[#fde68a]">
+                      {kingKongState.hp}/{kingKongState.hpMax}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
 
           {/* Stacked Flashing 5-second Solo Boss & Support Alert Popups */}
           {!eagleShield &&
@@ -4668,8 +4836,8 @@ export default function FighterJetEject({
             (starscreamAlertOpen || megatronAlertOpen || roosterAlertOpen || nighthawkAlertOpen) && (
               <div
                 className={`pointer-events-none absolute left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-2.5 ${
-                  starscreamState.active && megatronState.active
-                    ? 'top-[calc(max(16px,env(safe-area-inset-top))_+_8.4rem)] min-[1020px]:top-[calc(max(16px,env(safe-area-inset-top))_+_5.2rem)]'
+                  [starscreamState.active, megatronState.active, godzillaState.active, kingKongState.active].filter(Boolean).length >= 2
+                    ? 'top-[calc(max(16px,env(safe-area-inset-top))_+_10.4rem)] min-[1020px]:top-[calc(max(16px,env(safe-area-inset-top))_+_7.2rem)]'
                     : 'top-[calc(max(16px,env(safe-area-inset-top))_+_6.2rem)] min-[1020px]:top-[calc(max(16px,env(safe-area-inset-top))_+_3.1rem)]'
                 }`}
               >
@@ -5384,7 +5552,7 @@ export default function FighterJetEject({
           >
             <button
               type="button"
-              aria-label="Select: Toggle settings panel"
+              aria-label="Select: Transform jet model"
               className="flex cursor-pointer flex-col items-center gap-1 outline-none"
               style={{ touchAction: 'manipulation' }}
               onPointerDown={(e) => {
@@ -5399,7 +5567,7 @@ export default function FighterJetEject({
               onPointerCancel={() => pulseBtn('select', false)}
               onClick={(e) => {
                 e.stopPropagation();
-                onToggleSettings?.();
+                transformJetRef.current();
               }}
             >
               <span className="block h-[clamp(26px,8vmin,38px)] w-[clamp(26px,8vmin,38px)] rounded-full border border-[#0b1a33]/80 bg-white/80 shadow-sm" />

@@ -1,6 +1,7 @@
 export type TouchControlsMode = 'auto' | 'on' | 'off';
 export type ViewMode = 'top' | 'chase' | 'cockpit';
 export type TimeOfDay = 'day' | 'sunset' | 'night';
+export type WeatherEffect = 'calm' | 'rainy' | 'thunderstorm' | 'tornado';
 export type FlameStyle = 'pixel' | 'realistic';
 export type PadStickSetting = 'left' | 'right';
 export type PadMappingSetting = 'auto' | 'standard' | 'dinput';
@@ -60,6 +61,9 @@ export interface TopGunSettings {
   timeCycle: number;
   land: number;
   clouds: number;
+  cloudHeight: number;
+  weather: WeatherEffect;
+  weatherCycle: number;
   seed: number;
   shadow: boolean;
   bloom: number;
@@ -100,6 +104,9 @@ export interface TopGunSettings {
   starscreamGunDamage: number;
   starscreamMissileDamage: number;
   starscreamAggression: number;
+  godzillaSize: number;
+  godzillaBreathDamage: number;
+  godzillaHealth: number;
   pilotName: string;
   score: boolean;
   mpKillGoal: number;
@@ -224,6 +231,9 @@ export const INITIAL_SETTINGS: TopGunSettings = {
   timeCycle: 1.5,
   land: 0.33,
   clouds: 0.45,
+  cloudHeight: 130,
+  weather: 'calm',
+  weatherCycle: 1.8,
   seed: 7,
   shadow: true,
   bloom: 0.8,
@@ -264,6 +274,9 @@ export const INITIAL_SETTINGS: TopGunSettings = {
   starscreamGunDamage: 1.3,
   starscreamMissileDamage: 1.4,
   starscreamAggression: 2,
+  godzillaSize: 1.4,
+  godzillaBreathDamage: 5,
+  godzillaHealth: 1000,
   pilotName: '',
   score: true,
   mpKillGoal: 15,
@@ -423,6 +436,14 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     ],
   },
   {
+    title: 'GODZILLA',
+    controls: [
+      { prop: 'godzillaSize', control: 'slider', label: 'Godzilla size (1X – 7X)', default: 1.4, min: 1, max: 7, step: 0.1 },
+      { prop: 'godzillaBreathDamage', control: 'slider', label: 'Atomic breath damage (hull bars)', default: 5, min: 1, max: 12, step: 1 },
+      { prop: 'godzillaHealth', control: 'slider', label: 'Godzilla health (hull bars)', default: 1000, min: 50, max: 2000, step: 10 },
+    ],
+  },
+  {
     title: 'Flares',
     controls: [
       { prop: 'flares', control: 'switch', label: 'Decoy flare sets (2 sets of 15; F, or L2 / LT)', default: true },
@@ -460,6 +481,15 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
       { prop: 'timeCycle', control: 'slider', label: 'Time cycle (minutes; 0 = off)', default: 1.5, min: 0, max: 10, step: 0.5 },
       { prop: 'land', control: 'slider', label: 'Islands', default: 0.33, min: 0.05, max: 0.75, step: 0.01 },
       { prop: 'clouds', control: 'slider', label: 'Clouds', default: 0.45, min: 0, max: 1, step: 0.05 },
+      { prop: 'cloudHeight', control: 'slider', label: 'Clouds height', default: 130, min: 20, max: 200, step: 2 },
+      {
+        prop: 'weather',
+        control: 'segmented',
+        label: 'Weather effects',
+        default: 'calm',
+        options: ['calm', 'rainy', 'thunderstorm', 'tornado'],
+      },
+      { prop: 'weatherCycle', control: 'slider', label: 'Weather effects: time cycle (minutes; 0 = off)', default: 1.8, min: 0, max: 10, step: 0.1 },
       { prop: 'seed', control: 'number', label: 'World seed', default: 7 },
       { prop: 'shadow', control: 'switch', label: 'Jet shadow', default: true },
     ],

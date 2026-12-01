@@ -25,7 +25,6 @@ import type { PublicRoomSummary, WorldConfig } from '../../../shared/types.ts';
 import {
   PeerNet,
   parsePeerNetPacket,
-  peerIdToCode,
   stripGenerationSuffix,
   type LobbyDecision,
   type LobbyOffer,

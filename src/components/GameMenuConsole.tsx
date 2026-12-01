@@ -1,4 +1,4 @@
-import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { JetModelId } from '../lib/eject/scene.ts';
 import { preloadCockpitAssets } from './SoloLaunchConsole.tsx';
 

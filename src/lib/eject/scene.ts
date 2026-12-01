@@ -58,6 +58,25 @@ import { createVoxelPainter, shellOf } from '../voxel-sprite.ts'
 import { createPost } from '../post.ts'
 import { buildCockpit, drawCockpit } from '../cockpit.ts'
 import { CLOUD_ALT_CITY, CITY_MAT_TOP, CITY_MAT_SIDE, generateCityWorld } from '../city-world.ts'
+import { createWeatherFX, type WeatherMode } from '../weather-fx.ts'
+import {
+  GZ_W, GZ_L, GZ_H, GZ_PIVOT,
+  GZ_TAIL_W, GZ_TAIL_L, GZ_TAIL_H, GZ_TAIL_PIVOT,
+  GZ_ARM_W, GZ_ARM_L, GZ_ARM_H, GZ_ARM_PIVOT,
+  GZ_HEAD_W, GZ_HEAD_L, GZ_HEAD_H, GZ_HEAD_PIVOT,
+  GZ_JAW_W, GZ_JAW_L, GZ_JAW_H, GZ_JAW_PIVOT,
+  GZ_TAIL_ATTACH, GZ_ARM_L_ATTACH, GZ_ARM_R_ATTACH, GZ_HEAD_ATTACH, GZ_JAW_IN_HEAD, GZ_MOUTH_IN_HEAD,
+  GZ_BASE_HEIGHT_VOX, GODZILLA_PALETTE,
+  decodeGodzillaTorso, decodeGodzillaTail, decodeGodzillaArm, decodeGodzillaHeadUpper, decodeGodzillaJawLower,
+} from '../godzilla-model.ts'
+import {
+  KK_W, KK_L, KK_H, KK_PIVOT,
+  KK_HEAD_W, KK_HEAD_L, KK_HEAD_H, KK_HEAD_PIVOT,
+  KK_ARM_W, KK_ARM_L, KK_ARM_H, KK_ARM_PIVOT,
+  KK_HEAD_ATTACH, KK_ARM_L_ATTACH, KK_ARM_R_ATTACH,
+  KK_BASE_HEIGHT_VOX, KINGKONG_PALETTE,
+  decodeKingKongTorso, decodeKingKongHead, decodeKingKongArm,
+} from '../kingkong-model.ts'
 
 export type SoloWorldId = 'default' | 'city'
 
@@ -237,6 +256,11 @@ export const DEFAULT_PARAMS = {
   p2BodyColor: '#3a6b48',
   p2AccentColor: '#22c55e',
   p2CanopyColor: '#8dffb0',
+  cloudHeight: 130,
+  weather: 'calm',
+  godzillaSize: 1.4,
+  godzillaBreathDamage: 5,
+  godzillaHealth: 1000,
 }
 
 // ───────────────────────────────────────────────────────────── constants
@@ -898,6 +922,19 @@ export function createScene(initial) {
     }
   }
 
+  // ── City Kaiju 3D voxel models: Articulated Godzilla & King Kong
+  const gzTorsoModel = shellOf(decodeGodzillaTorso(), GZ_W, GZ_L, GZ_H, GZ_PIVOT)
+  const gzTailModel = shellOf(decodeGodzillaTail(), GZ_TAIL_W, GZ_TAIL_L, GZ_TAIL_H, GZ_TAIL_PIVOT)
+  const gzArmLModel = shellOf(decodeGodzillaArm(-1), GZ_ARM_W, GZ_ARM_L, GZ_ARM_H, GZ_ARM_PIVOT)
+  const gzArmRModel = shellOf(decodeGodzillaArm(1), GZ_ARM_W, GZ_ARM_L, GZ_ARM_H, GZ_ARM_PIVOT)
+  const gzHeadModel = shellOf(decodeGodzillaHeadUpper(), GZ_HEAD_W, GZ_HEAD_L, GZ_HEAD_H, GZ_HEAD_PIVOT)
+  const gzJawModel = shellOf(decodeGodzillaJawLower(), GZ_JAW_W, GZ_JAW_L, GZ_JAW_H, GZ_JAW_PIVOT)
+
+  const kkTorsoModel = shellOf(decodeKingKongTorso(), KK_W, KK_L, KK_H, KK_PIVOT)
+  const kkHeadModel = shellOf(decodeKingKongHead(), KK_HEAD_W, KK_HEAD_L, KK_HEAD_H, KK_HEAD_PIVOT)
+  const kkArmLModel = shellOf(decodeKingKongArm(-1), KK_ARM_W, KK_ARM_L, KK_ARM_H, KK_ARM_PIVOT)
+  const kkArmRModel = shellOf(decodeKingKongArm(1), KK_ARM_W, KK_ARM_L, KK_ARM_H, KK_ARM_PIVOT)
+
   // ── StarWars X-Wing (42×46×14) & TIE Fighter (34×28×26) slices
   const xwSlices = decodeXWing()
   const xwSliceA = []
@@ -1121,7 +1158,21 @@ const af1PalDim = new Uint32Array(96)
   const heliPalLit = new Uint32Array(96)
   const heliPalDim = new Uint32Array(96)
   const heliInkPals = [heliPalDim, heliPal, heliPalLit]
+  const gzPal = new Uint32Array(96)
+  const gzPalLit = new Uint32Array(96)
+  const gzPalDim = new Uint32Array(96)
+  const gzInkPals = [gzPalDim, gzPal, gzPalLit]
+  const gzChargePal = new Uint32Array(96)
+  const gzChargePalLit = new Uint32Array(96)
+  const gzChargePalDim = new Uint32Array(96)
+  const gzChargeInkPals = [gzChargePalDim, gzChargePal, gzChargePalLit]
+  const kkPal = new Uint32Array(96)
+  const kkPalLit = new Uint32Array(96)
+  const kkPalDim = new Uint32Array(96)
+  const kkInkPals = [kkPalDim, kkPal, kkPalLit]
   const HUD_HELI = pack(56, 158, 255)
+  const HUD_GODZILLA = pack(56, 208, 255)
+  const HUD_KINGKONG = pack(251, 191, 36)
   const xwingPal = new Uint32Array(96) // Rebel T-65 X-Wing
   const xwingPalLit = new Uint32Array(96)
   const xwingPalDim = new Uint32Array(96)
@@ -1322,6 +1373,42 @@ const af1PalDim = new Uint32Array(96)
       megatronPalLit[idx] = shadeable && megatronPal[idx + 1] ? megatronPal[idx + 1] : megatronPal[idx]
       megatronPalDim[idx] = shadeable && ((idx - 1) & 15) > 0 && megatronPal[idx - 1] ? megatronPal[idx - 1] : megatronPal[idx]
     }
+    for (const row of GODZILLA_PALETTE) {
+      const idx = row[0]
+      const fam = row[4]
+      const base = [row[1], row[2], row[3]]
+      const c = fam === 4 ? base : fam === 1 ? grade(base, tod, jetAmount * 0.45) : grade(base, tod, jetAmount * 0.72)
+      gzPal[idx] = pack(c[0], c[1], c[2])
+      if (fam === 4) {
+        const boostC = [Math.min(255, row[1] + 90), Math.min(255, row[2] + 55), 255]
+        gzChargePal[idx] = pack(boostC[0], boostC[1], boostC[2])
+      } else {
+        gzChargePal[idx] = gzPal[idx]
+      }
+    }
+    for (const row of GODZILLA_PALETTE) {
+      const idx = row[0]
+      const fam = row[4]
+      const shadeable = fam === 0 || fam === 1
+      gzPalLit[idx] = shadeable && gzPal[idx + 1] ? gzPal[idx + 1] : gzPal[idx]
+      gzPalDim[idx] = shadeable && ((idx - 1) & 15) > 0 && gzPal[idx - 1] ? gzPal[idx - 1] : gzPal[idx]
+      gzChargePalLit[idx] = shadeable && gzChargePal[idx + 1] ? gzChargePal[idx + 1] : gzChargePal[idx]
+      gzChargePalDim[idx] = shadeable && ((idx - 1) & 15) > 0 && gzChargePal[idx - 1] ? gzChargePal[idx - 1] : gzChargePal[idx]
+    }
+    for (const row of KINGKONG_PALETTE) {
+      const idx = row[0]
+      const fam = row[4]
+      const base = [row[1], row[2], row[3]]
+      const c = fam <= 1 ? grade(base, tod, jetAmount * 0.7) : base
+      kkPal[idx] = pack(c[0], c[1], c[2])
+    }
+    for (const row of KINGKONG_PALETTE) {
+      const idx = row[0]
+      const fam = row[4]
+      const shadeable = fam <= 1
+      kkPalLit[idx] = shadeable && kkPal[idx + 1] ? kkPal[idx + 1] : kkPal[idx]
+      kkPalDim[idx] = shadeable && ((idx - 1) & 15) > 0 && kkPal[idx - 1] ? kkPal[idx - 1] : kkPal[idx]
+    }
     cockpit = null // repainted in the new colours shortly
     cockpitDue = 0.3
     if (p2) { p2.cockpit = null; p2.cockpitDue = 0.3 }
@@ -1329,6 +1416,13 @@ const af1PalDim = new Uint32Array(96)
     outlineCol = pack(oc[0], oc[1], oc[2])
     // world
     const cityOn = isCityWorld()
+    const wNow = starWars ? 'calm' : p.weather === 'rainy' || p.weather === 'thunderstorm' || p.weather === 'tornado' ? p.weather : 'calm'
+    const stormAmt = wNow === 'tornado' ? 0.62 : wNow === 'thunderstorm' ? 0.54 : wNow === 'rainy' ? 0.32 : 0
+    const mixStorm = (c: number[], target: number[], k: number) => [
+      c[0] + (target[0] - c[0]) * k,
+      c[1] + (target[1] - c[1]) * k,
+      c[2] + (target[2] - c[2]) * k,
+    ]
     const topSrc = starWars ? SW_MAT_TOP : cityOn ? CITY_MAT_TOP : MAT_TOP
     const sideSrc = starWars ? SW_MAT_SIDE : cityOn ? CITY_MAT_SIDE : MAT_SIDE
     const worldGrade = starWars ? 0.55 : 1
@@ -1344,8 +1438,12 @@ const af1PalDim = new Uint32Array(96)
       const f = k / (CK - 1)
       const ft = Math.min(1, k / 2)
       const ca = tod === 'night' ? 0.72 : 1
-      const t = grade([218 + 37 * ft, 230 + 25 * ft, 247 + 8 * ft], tod, ca)
-      const s = grade([158 + 44 * f, 182 + 36 * f, 222 + 18 * f], tod, ca)
+      let t = grade([218 + 37 * ft, 230 + 25 * ft, 247 + 8 * ft], tod, ca)
+      let s = grade([158 + 44 * f, 182 + 36 * f, 222 + 18 * f], tod, ca)
+      if (stormAmt > 0) {
+        t = mixStorm(t, tod === 'night' ? [34, 42, 62] : [92, 106, 124], stormAmt * 0.88)
+        s = mixStorm(s, tod === 'night' ? [22, 28, 44] : [56, 66, 82], stormAmt * 0.92)
+      }
       cloudTop[k] = pack(t[0], t[1], t[2])
       cloudSide[k] = pack(s[0], s[1], s[2])
     }
@@ -1362,9 +1460,14 @@ const af1PalDim = new Uint32Array(96)
     const tr = [grade([255, 255, 255], tod, 0.8), grade([214, 232, 250], tod, 0.8), grade([170, 204, 240], tod, 0.8)]
     for (let i = 0; i < 3; i++) trailPal[i] = pack(tr[i][0], tr[i][1], tr[i][2])
     // sky: from the horizon up
-    const skyA = tod === 'sunset' ? [255, 198, 132] : tod === 'night' ? [36, 56, 110] : [198, 232, 250]
-    const skyM = tod === 'sunset' ? [238, 122, 130] : tod === 'night' ? [18, 28, 70] : [122, 190, 240]
-    const skyB = tod === 'sunset' ? [84, 68, 150] : tod === 'night' ? [7, 10, 34] : [62, 142, 222]
+    let skyA = tod === 'sunset' ? [255, 198, 132] : tod === 'night' ? [36, 56, 110] : [198, 232, 250]
+    let skyM = tod === 'sunset' ? [238, 122, 130] : tod === 'night' ? [18, 28, 70] : [122, 190, 240]
+    let skyB = tod === 'sunset' ? [84, 68, 150] : tod === 'night' ? [7, 10, 34] : [62, 142, 222]
+    if (stormAmt > 0) {
+      skyA = mixStorm(skyA, tod === 'night' ? [26, 34, 58] : [110, 126, 146], stormAmt)
+      skyM = mixStorm(skyM, tod === 'night' ? [16, 22, 40] : [76, 90, 108], stormAmt)
+      skyB = mixStorm(skyB, tod === 'night' ? [10, 14, 28] : [44, 56, 74], stormAmt)
+    }
     for (let i = 0; i < NSKY; i++) {
       const f = i / (NSKY - 1)
       const a = f < 0.5 ? skyA : skyM
@@ -1372,9 +1475,11 @@ const af1PalDim = new Uint32Array(96)
       const g = f < 0.5 ? f * 2 : f * 2 - 1
       skyPal[i] = pack(a[0] + (b[0] - a[0]) * g, a[1] + (b[1] - a[1]) * g, a[2] + (b[2] - a[2]) * g)
     }
-    const hz = tod === 'sunset' ? [250, 182, 134] : tod === 'night' ? [28, 44, 92] : [188, 224, 246]
+    let hz = tod === 'sunset' ? [250, 182, 134] : tod === 'night' ? [28, 44, 92] : [188, 224, 246]
+    if (stormAmt > 0) hz = mixStorm(hz, tod === 'night' ? [24, 32, 54] : [104, 118, 138], stormAmt)
     hazeCol = pack(hz[0], hz[1], hz[2])
-    const cu = grade([138, 160, 200], tod, tod === 'night' ? 0.72 : 1)
+    let cu = grade([138, 160, 200], tod, tod === 'night' ? 0.72 : 1)
+    if (stormAmt > 0) cu = mixStorm(cu, tod === 'night' ? [20, 26, 40] : [46, 54, 68], stormAmt * 0.92)
     cloudUnder = pack(cu[0], cu[1], cu[2])
     const sc2 = tod === 'night' ? [232, 238, 255] : [255, 244, 200]
     const sg = tod === 'night' ? [70, 96, 160] : [255, 222, 150]
@@ -1387,8 +1492,8 @@ const af1PalDim = new Uint32Array(96)
     const fl = [[255, 252, 224], [255, 224, 120], [255, 164, 44], [246, 96, 20]]
     const shine = [[sunCol, 1], [sunCol2, 0.95], [sparkB, tod === 'night' ? 0.2 : 0.32], [batwingPal[22], 0.7], [xjetPal[23], 0.7], [megatronPal[38], 0.75], [SW_RED_TRACER[1], 0.85], [SW_GREEN_TRACER[1], 0.85]]
     if (cityOn) {
-      shine.push([topLit[18], 0.85])
-      if (tod !== 'day') shine.push([topLit[17], 0.75])
+      shine.push([topLit[18], 0.55])
+      if (tod === 'night') shine.push([topLit[17], 0.75])
     }
     for (let i = 0; i < 4; i++) {
       shine.push([FIRE[i], 1 - i * 0.2], [pack(fl[i][0], fl[i][1], fl[i][2]), 1 - i * 0.2])
@@ -1412,6 +1517,9 @@ const af1PalDim = new Uint32Array(96)
   let spawnX = N / 2
   let spawnY = N / 2
 
+  let cityParks: Array<{ x: number; y: number }> = []
+  let cityRoofs: Array<{ x: number; y: number; z: number }> = []
+
   function buildWorld() {
     samSitesSeed = -1
     const rnd = mulberry32((p.seed | 0) * 7919 + 13)
@@ -1433,6 +1541,8 @@ const af1PalDim = new Uint32Array(96)
       })
       spawnX = citySpawn.spawnX
       spawnY = citySpawn.spawnY
+      cityParks = citySpawn.parks || []
+      cityRoofs = citySpawn.tallRoofs || []
       cloudN.fill(0)
       for (let i = 0; i < 160; i++) {
         const rank = i & 15
@@ -1467,6 +1577,8 @@ const af1PalDim = new Uint32Array(96)
       cutTail = 0
       return
     }
+    cityParks = []
+    cityRoofs = []
 
     if (starWars) {
       // Tatooine: continuous brown desert sand dunes & stepped sandstone mesas (zero water, zero vegetation, zero clouds)
@@ -1669,8 +1781,20 @@ const af1PalDim = new Uint32Array(96)
   let soloPreLaunch = false
   let soloWorld: SoloWorldId = 'default'
   const isCityWorld = () => soloWorld === 'city' && !starWars && !eagleShield && !isMp() && !drill
-  const cloudAltNow = () => (isCityWorld() ? CLOUD_ALT_CITY : CLOUD_ALT)
+  const cloudAltNow = () => clamp(Math.round((p.cloudHeight ?? 130) + (isCityWorld() ? 42 : 0)), 20, 240)
   const zTopNow = () => cloudAltNow() + CK
+  const activeWeather = (): WeatherMode => {
+    if (starWars) return 'calm'
+    const w = p.weather
+    return w === 'rainy' || w === 'thunderstorm' || w === 'tornado' ? w : 'calm'
+  }
+  const effectiveRankMax = () => {
+    const base = Math.round(clamp(p.clouds, 0, 1) * 16)
+    const w = activeWeather()
+    if (w === 'thunderstorm' || w === 'tornado') return Math.max(base, 11)
+    if (w === 'rainy') return Math.max(base, 9)
+    return base
+  }
   let spreadNow = p.spread
   let holding = false
   let holdT = 0
@@ -1701,6 +1825,7 @@ const af1PalDim = new Uint32Array(96)
   let jets = []
   let colY = new Int32Array(0) // per screen column: the highest row the ground has reached
   let zbuf = new Float32Array(0) // per pixel: how deep into the view the world is, so it can hide a jet behind it
+  let jetZ = new Float32Array(0) // per pixel: nearest voxel depth within the jet currently being drawn
   // the cockpit view is drawn on a larger square sheet and then turned (the horizon rolls)
   let sheetSide = 0
   let sheet = new Uint32Array(0)
@@ -1809,7 +1934,7 @@ const af1PalDim = new Uint32Array(96)
   let muzzleR = 0
   // (a missile: where it is, the way it points, how fast it flies that way, how fast it is still
   // dropping from the wing, and which enemy it is after, if any)
-  const missiles = Array.from({ length: MISSILE_N }, () => ({ on: false, lit: false, sure: false, t: 0, x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: 0, s: 0, drop: 0, target: -1, puff: 0, rooster: false, nighthawk: false, af1: false, targetHeli: false, flare: -1 }))
+  const missiles = Array.from({ length: MISSILE_N }, () => ({ on: false, lit: false, sure: false, t: 0, x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: 0, s: 0, drop: 0, target: -1, puff: 0, rooster: false, nighthawk: false, af1: false, targetHeli: false, targetMonster: '' as '' | 'godzilla' | 'kong', flare: -1 }))
   let missileSide = 1 // … and the missiles one wing, then the other
   let missileWait = 0 // seconds until the next may go
   const blasts = Array.from({ length: BLAST_N }, () => ({ on: false, t: 0, x: 0, y: 0, z: 0, wet: false, size: 1 }))
@@ -1971,6 +2096,8 @@ const af1PalDim = new Uint32Array(96)
   let lockOn = -1 // the enemy in the sights: being locked on to, or locked
   let lockP2 = false // true when P1 is locking onto Player 2 in local MP
   let lockHeli = false // true when P1 is locking onto the AI helicopter
+  let lockGz = false // true when P1 is locking onto Godzilla in City world
+  let lockKong = false // true when P1 is locking onto King Kong in City world
   let lockT = 0 // … and for how long it has been held there
   let kills = 0
   let roosterKills = 0
@@ -2182,7 +2309,69 @@ const af1PalDim = new Uint32Array(96)
     }
     if (heard.length < 24) heard.push({ name, ch })
   }
-  const audio = { boost: 0, speed: 1, cockpit: 0, jet: 1, air: 0, alarm: 0, spray: 0, gun: 0, foeGun: 0, starWars: false, lock: 0, cloud: 0, threat: 0, slow: 0 }
+  const weatherFx = createWeatherFX()
+
+  const godzillaHullMax = () => clamp(Math.round(p.godzillaHealth ?? 1000), 50, 2000)
+  const godzillaVoxelScale = () => (110.5 / GZ_BASE_HEIGHT_VOX) * clamp(p.godzillaSize ?? 1.4, 1, 7)
+  const godzilla = {
+    active: false,
+    state: 'dead' as 'idle' | 'roam' | 'scream' | 'charge' | 'beam' | 'dead',
+    x: 0,
+    y: 0,
+    z: 2,
+    homeX: 0,
+    homeY: 0,
+    yaw: 0,
+    headPitch: 0.22,
+    jawOpen: 0.16,
+    hp: 1000,
+    maxHp: 1000,
+    stateTimer: 0,
+    screamCooldown: 5.5,
+    attackCooldown: 4.5,
+    walkPhase: 0,
+    chargeGlow: 0,
+    beamActive: false,
+    beamT: 0,
+    beamFx: 0,
+    beamFy: -1,
+    beamFz: 0.25,
+    beamEndX: 0,
+    beamEndY: 0,
+    beamEndZ: 40,
+    beamHits: new Set<string>(),
+    targetKind: '' as '' | 'player' | 'foe' | 'heli' | 'rooster' | 'nighthawk',
+    targetIdx: -1,
+    respawnTimer: 0,
+    seed: 9173,
+  }
+  function gzRand() {
+    godzilla.seed = (Math.imul(godzilla.seed, 1664525) + 1013904223) >>> 0
+    return godzilla.seed / 4294967296
+  }
+
+  const KINGKONG_VOXEL_SCALE = 1.35
+  const kingKong = {
+    active: false,
+    state: 'dead' as 'idle' | 'chestBeat' | 'slam' | 'dead',
+    x: 0,
+    y: 0,
+    z: 30,
+    yaw: 0,
+    hp: 200,
+    maxHp: 200,
+    animT: 0,
+    stateTimer: 4,
+    slamFired: false,
+    respawnTimer: 0,
+    seed: 5150,
+  }
+  function kkRand() {
+    kingKong.seed = (Math.imul(kingKong.seed, 1664525) + 1013904223) >>> 0
+    return kingKong.seed / 4294967296
+  }
+
+  const audio = { boost: 0, speed: 1, cockpit: 0, jet: 1, air: 0, alarm: 0, spray: 0, gun: 0, foeGun: 0, starWars: false, lock: 0, cloud: 0, threat: 0, slow: 0, storm: 0 }
   let warn = false // true while a dive is being pushed past the safe height
   /** what the camera follows: the jet, or the pilot while he is out of one */
   /** where the pilot is: his jet, or the stand-in for him while he is out of one */
@@ -2841,10 +3030,21 @@ const af1PalDim = new Uint32Array(96)
           else sf.hp = clamp(sf.hp, 1, nextMax)
         }
       }
+      if (prev.godzillaHealth !== p.godzillaHealth) {
+        const prevMax = clamp(Math.round(prev.godzillaHealth ?? 1000), 50, 2000)
+        const nextMax = godzillaHullMax()
+        godzilla.maxHp = nextMax
+        if (godzilla.active && godzilla.state !== 'dead') {
+          if (godzilla.hp >= prevMax) godzilla.hp = nextMax
+          else godzilla.hp = clamp(godzilla.hp, 1, nextMax)
+        } else {
+          godzilla.hp = nextMax
+        }
+      }
       if (prev.intro !== p.intro && p.intro) { introT = 0; burn = 0 }
     }
     if (
-      prev.timeOfDay !== p.timeOfDay || prev.bodyColor !== p.bodyColor ||
+      prev.timeOfDay !== p.timeOfDay || prev.weather !== p.weather || prev.bodyColor !== p.bodyColor ||
       prev.accentColor !== p.accentColor || prev.canopyColor !== p.canopyColor ||
       prev.roosterBodyColor !== p.roosterBodyColor || prev.roosterAccentColor !== p.roosterAccentColor ||
       prev.roosterCanopyColor !== p.roosterCanopyColor ||
@@ -2862,6 +3062,8 @@ const af1PalDim = new Uint32Array(96)
       syncRooster()
       syncNighthawk()
       syncAF1()
+      syncGodzilla()
+      syncKingKong()
     }
   }
 
@@ -2892,6 +3094,7 @@ const af1PalDim = new Uint32Array(96)
     sheetZ = new Float32Array(sheetSide * sheetSide)
     backdrop = new Uint32Array(fullW * fullH)
     sheetBackdrop = new Uint32Array(sheetSide * sheetSide)
+    jetZ = new Float32Array(Math.max(fullW * fullH, sheetSide * sheetSide)).fill(1e9)
     updateView()
     if (isMp()) {
       withP2View(() => { updateView() })
@@ -3078,7 +3281,7 @@ const af1PalDim = new Uint32Array(96)
    * and goes after `target` if there is one. One of a counter-attack (nth 0, 1, 2 …) lights at once,
    * fans out from the others, and then comes round on its target however that turns.
    */
-  function launchMissile(target, nth, owner = 0, targetPlayer = -1, targetHeli = false) {
+  function launchMissile(target, nth, owner = 0, targetPlayer = -1, targetHeli = false, targetMonster: '' | 'godzilla' | 'kong' = '') {
     const isP2 = owner === 2
     if (isP2 ? !p2Armed() : !armed()) return
     const m = missiles.find((o) => !o.on) || missiles.reduce((a, o) => (o.t > a.t ? o : a))
@@ -3124,6 +3327,7 @@ const af1PalDim = new Uint32Array(96)
     m.nighthawk = false
     m.af1 = false
     m.targetHeli = targetHeli
+    m.targetMonster = targetMonster
     m.flare = -1
     if (!isP2) did.launched++
     if (!sure) sound('release', isP2 ? 2 : 1)
@@ -3175,8 +3379,11 @@ const af1PalDim = new Uint32Array(96)
     if (missileLoad > 0) { sound('empty', 1); return }
     const lockedP2 = isMp() && lockP2 && lockT >= LOCK_TIME && p2.alive
     const lockedHeli = !lockedP2 && lockHeli && lockT >= LOCK_TIME && heli.active && heli.state !== 'down' && heli.state !== 'dead'
-    const lockedFoe = !lockedP2 && !lockedHeli && lockOn >= 0 && lockT >= LOCK_TIME ? lockOn : -1
-    launchMissile(lockedFoe, -1, 0, lockedP2 ? 1 : -1, lockedHeli)
+    const lockedGz = !lockedP2 && !lockedHeli && lockGz && lockT >= LOCK_TIME && godzilla.active && godzilla.state !== 'dead'
+    const lockedKong = !lockedP2 && !lockedHeli && !lockedGz && lockKong && lockT >= LOCK_TIME && kingKong.active && kingKong.state !== 'dead'
+    const lockedMonster: '' | 'godzilla' | 'kong' = lockedGz ? 'godzilla' : lockedKong ? 'kong' : ''
+    const lockedFoe = !lockedP2 && !lockedHeli && !lockedMonster && lockOn >= 0 && lockT >= LOCK_TIME ? lockOn : -1
+    launchMissile(lockedFoe, -1, 0, lockedP2 ? 1 : -1, lockedHeli, lockedMonster)
     if (missilesMax() > 0 && --missilesLeft <= 0) {
       missilesLeft = 0
       missileLoad = reloadTime()
@@ -3222,7 +3429,7 @@ const af1PalDim = new Uint32Array(96)
   function cutCloud(x, y, z, r) {
     const cAlt = cloudAltNow()
     if (!p.cloudCut || z < cAlt - 3 || z > cAlt + CK + 3) return false
-    const rankMax = Math.round(clamp(p.clouds, 0, 1) * 16)
+    const rankMax = effectiveRankMax()
     if (rankMax <= 0) return false
     const mx = (x - ((time * 7) % NC) + NC) | 0
     const my = (y - ((time * 3) % NC) + NC) | 0
@@ -4470,7 +4677,7 @@ const af1PalDim = new Uint32Array(96)
     const wx = anc.x + Math.sin(ang) * dist
     const wy = anc.y - Math.cos(ang) * dist
     const g = groundAt(wx, wy)
-    const maxHeliZ = isCityWorld() ? CLOUD_ALT_CITY - 8 : Math.max(66, CLOUD_ALT + 28)
+    const maxHeliZ = Math.max(66, cloudAltNow() - 8)
     heli.wpX = wx
     heli.wpY = wy
     heli.wpZ = clamp(Math.max(g + 34, 52 + heliRand() * 58), 44, maxHeliZ)
@@ -4531,7 +4738,7 @@ const af1PalDim = new Uint32Array(96)
     const dist = 210 + heliRand() * 140
     heli.x = anc.x + Math.sin(ang) * dist
     heli.y = anc.y - Math.cos(ang) * dist
-    const maxHeliZ = isCityWorld() ? CLOUD_ALT_CITY - 8 : Math.max(66, CLOUD_ALT + 28)
+    const maxHeliZ = Math.max(66, cloudAltNow() - 8)
     heli.z = clamp(Math.max(groundAt(heli.x, heli.y) + 38, 62 + heliRand() * 28), 48, maxHeliZ)
     heli.yaw = wrapAngle(ang + Math.PI * 0.6)
     heli.pitch = -0.1
@@ -4788,6 +4995,694 @@ const af1PalDim = new Uint32Array(96)
     heli.pitch += (targetPitch - heli.pitch) * (1 - Math.exp(-dt * 4.5))
     heli.roll += (targetRoll - heli.roll) * (1 - Math.exp(-dt * 4.5))
     heli.rotorRpm = Math.min(1, heli.rotorRpm + dt * 1.5)
+  }
+
+  // ── Weather Effects Step (Rainy / Thunderstorm / Tornado + wind turbulence)
+  function stepWeather(dt: number) {
+    const wNow = activeWeather()
+    weatherFx.step(dt, wNow, {
+      followX: follow.x,
+      followY: follow.y,
+      cAlt: cloudAltNow(),
+      time,
+      N,
+      cityOn: isCityWorld(),
+      groundAt,
+      matAt,
+      onThunder: (wx, wy, gz, isWater) => {
+        sound('thunder', 0)
+        for (let k = 0; k < 7; k++) {
+          const a = (hash8((k * 43 + ((time * 100) | 0)) & 255) / 255) * Math.PI * 2
+          const sp = 18 + (hash8((k * 19 + 5) & 255) / 255) * 38
+          addDebris(wx, wy, gz + 2, Math.sin(a) * sp, -Math.cos(a) * sp, 22 + k * 6, 4)
+        }
+        addSmoke(wx, wy, gz + 2, isWater ? 4.5 : 3.2, 0, 0, 0.85, 0.8, isWater ? 1 : 2)
+      },
+    })
+    if (wNow === 'tornado' && weatherFx.tornado.active && ej === EJ_FLY && !soloPreLaunch) {
+      const tx = weatherFx.tornado.x
+      const ty = weatherFx.tornado.y
+      const baseZ = weatherFx.tornado.groundZ
+      const topZ = Math.max(baseZ + 28, cloudAltNow() + 3)
+      const hSpan = Math.max(1, topZ - baseZ)
+      const hitsTornadoFunnel = (jx: number, jy: number, jz: number) => {
+        if (jz < baseZ - 4 || jz > topZ + 4) return false
+        const f = clamp((jz - baseZ) / hSpan, 0, 1)
+        const swayX = Math.sin(weatherFx.tornado.swayPhase + f * 4.4) * (3 + 10 * f * (1 - f * 0.25))
+        const swayY = Math.cos(weatherFx.tornado.swayPhase * 0.8 + f * 3.8) * (2.5 + 8 * f * (1 - f * 0.25))
+        const funnelRad = 5.5 + Math.pow(f, 1.55) * 34 + (f < 0.08 ? (0.08 - f) * 75 : 0)
+        return Math.hypot(jx - (tx + swayX), jy - (ty + swayY)) <= funnelRad + 5 * jetSize()
+      }
+      const lead = jets[0]
+      if (lead && !lead.away && (!isMp() || mpP1Alive)) {
+        if (introT > 1.9 && safeT <= 0 && hitsTornadoFunnel(lead.x, lead.y, lead.z)) {
+          hull = 0
+          lostJet(0)
+        } else if (lead.z < cloudAltNow() + 10) {
+          const dx = lead.x - tx
+          const dy = lead.y - ty
+          const d = Math.hypot(dx, dy)
+          if (d < 64 && d > 1) {
+            const pull = (1 - d / 64) * dt
+            // Tangential vortex swirl + updraft inside tornado funnel
+            lead.x += (-dy / d * 36 - (dx / d) * 10) * pull
+            lead.y += (dx / d * 36 - (dy / d) * 10) * pull
+            lead.z += 22 * pull
+            shake = Math.max(shake, 0.24 * (1 - d / 64))
+          }
+        }
+      }
+      if (isLocalMp() && p2.alive && !p2.jet.away) {
+        if (hitsTornadoFunnel(p2.jet.x, p2.jet.y, p2.jet.z)) {
+          p2.hull = 0
+          lostP2Jet(1)
+        } else if (p2.jet.z < cloudAltNow() + 10) {
+          const dx = p2.jet.x - tx
+          const dy = p2.jet.y - ty
+          const d = Math.hypot(dx, dy)
+          if (d < 64 && d > 1) {
+            const pull = (1 - d / 64) * dt
+            p2.jet.x += (-dy / d * 34 - (dx / d) * 10) * pull
+            p2.jet.y += (dx / d * 34 - (dy / d) * 10) * pull
+            p2.jet.z += 20 * pull
+            p2.shake = Math.max(p2.shake, 0.24 * (1 - d / 64))
+          }
+        }
+      }
+    }
+  }
+
+  // ── City Godzilla Boss (park-spawning, SAM-like target lock, 3s atomic breath beam, scream & laser SFX)
+  function godzillaMouthWorld() {
+    const gScale = godzillaVoxelScale()
+    const cs = Math.cos(godzilla.yaw)
+    const sn = Math.sin(godzilla.yaw)
+    const hp = godzilla.headPitch
+    const ch = Math.cos(hp)
+    const sh = Math.sin(hp)
+    const ly = GZ_HEAD_ATTACH[1] + ch * GZ_MOUTH_IN_HEAD[1] - sh * GZ_MOUTH_IN_HEAD[2]
+    const lz = GZ_HEAD_ATTACH[2] + sh * GZ_MOUTH_IN_HEAD[1] + ch * GZ_MOUTH_IN_HEAD[2]
+    return {
+      x: godzilla.x + sn * ly * gScale,
+      y: godzilla.y - cs * ly * gScale,
+      z: godzilla.z + lz * gScale,
+    }
+  }
+
+  function syncGodzilla(forceReset = false) {
+    if (!isCityWorld()) {
+      godzilla.active = false
+      godzilla.state = 'dead'
+      godzilla.beamActive = false
+      lockGz = false
+      return
+    }
+    if (!forceReset && godzilla.active) return
+    godzilla.seed = ((p.seed | 0) * 65537 + ((time * 1000) | 0) + 7919) >>> 0 || 9173
+    const anc = heliAnchor()
+    let sx = anc.x + 180
+    let sy = anc.y - 220
+    if (cityParks.length > 0) {
+      if (forceReset && time < 2) {
+        // Initial launch: choose a park close to player spawn so Godzilla dominates the skyline right away
+        let bestD = 1e9
+        for (const pk of cityParks) {
+          const tx = anc.x + ((((pk.x - anc.x) % N) + N * 1.5) % N - N * 0.5)
+          const ty = anc.y + ((((pk.y - anc.y) % N) + N * 1.5) % N - N * 0.5)
+          const d = Math.hypot(tx - anc.x, ty - anc.y)
+          if (d >= 110 && d < bestD) { bestD = d; sx = tx; sy = ty }
+        }
+      } else {
+        const pk = cityParks[(gzRand() * cityParks.length) | 0]
+        sx = anc.x + ((((pk.x - anc.x) % N) + N * 1.5) % N - N * 0.5)
+        sy = anc.y + ((((pk.y - anc.y) % N) + N * 1.5) % N - N * 0.5)
+      }
+    }
+    godzilla.active = true
+    godzilla.state = 'idle'
+    godzilla.x = sx
+    godzilla.y = sy
+    godzilla.homeX = sx
+    godzilla.homeY = sy
+    godzilla.z = Math.max(2, groundAt(sx, sy))
+    godzilla.yaw = Math.atan2(anc.x - sx, -(anc.y - sy))
+    godzilla.headPitch = 0.22
+    godzilla.jawOpen = 0.16
+    godzilla.maxHp = godzillaHullMax()
+    godzilla.hp = godzilla.maxHp
+    godzilla.stateTimer = 0
+    godzilla.screamCooldown = 5.5 + gzRand() * 4.0
+    godzilla.attackCooldown = 4.0 + gzRand() * 2.5
+    godzilla.walkPhase = 0
+    godzilla.chargeGlow = 0
+    godzilla.beamActive = false
+    godzilla.beamT = 0
+    godzilla.beamHits.clear()
+    godzilla.targetKind = ''
+    godzilla.targetIdx = -1
+    godzilla.respawnTimer = 0
+    lockGz = false
+  }
+
+  function damageGodzilla(damage = 1, ownerCh = 1) {
+    if (!godzilla.active || godzilla.state === 'dead') return
+    godzilla.hp = Math.max(0, godzilla.hp - damage)
+    const gScale = godzillaVoxelScale()
+    for (let k = 0; k < 4; k++) {
+      addDebris(
+        godzilla.x + (hash8(k * 19 + smokeHead) - 128) * 0.08 * gScale,
+        godzilla.y + (hash8(k * 31 + 7) - 128) * 0.08 * gScale,
+        godzilla.z + (18 + k * 4) * gScale,
+        (hash8(k * 41 + 3) - 128) * 0.45,
+        (hash8(k * 29 + 5) - 128) * 0.45,
+        24 + hash8(k * 11) * 0.3,
+        4,
+      )
+    }
+    if (godzilla.hp > 0) {
+      sound('hit', ownerCh)
+      return
+    }
+    godzilla.state = 'dead'
+    godzilla.beamActive = false
+    godzilla.chargeGlow = 0
+    godzilla.respawnTimer = 24
+    if (lockGz) { lockGz = false; lockT = 0 }
+    for (const m of missiles) if (m.targetMonster === 'godzilla') m.targetMonster = ''
+    blastAt(godzilla.x, godzilla.y, godzilla.z + 24 * gScale, 2.4, 'kill', ownerCh)
+    blastAt(godzilla.x + 10, godzilla.y - 8, godzilla.z + 12 * gScale, 1.8, 'explosion', 0)
+    for (let k = 0; k < 14; k++) {
+      addDebris(
+        godzilla.x,
+        godzilla.y,
+        godzilla.z + 22 * gScale,
+        (hash8(k * 53 + 9) - 128) * 0.95,
+        (hash8(k * 23 + 7) - 128) * 0.95,
+        36 + hash8(k * 17) * 0.45,
+        k & 1 ? 4 : 1,
+      )
+    }
+    if (!isMp() && !eagleShield && !drill && ej === EJ_FLY) {
+      kills++
+      did.downed++
+      streak++
+    }
+  }
+
+  function stepGodzilla(dt: number) {
+    if (!isCityWorld()) {
+      if (godzilla.active) {
+        godzilla.active = false
+        godzilla.state = 'dead'
+        godzilla.beamActive = false
+      }
+      return
+    }
+    if (!godzilla.active) syncGodzilla(true)
+    if (godzilla.state === 'dead') {
+      godzilla.respawnTimer -= dt
+      if (godzilla.respawnTimer <= 0) syncGodzilla(true)
+      return
+    }
+
+    // Wrap into active world tile near player
+    const anc = heliAnchor()
+    if (Math.abs(godzilla.x - anc.x) > N * 0.65) {
+      const shiftX = Math.round((anc.x - godzilla.x) / N) * N
+      godzilla.x += shiftX
+      godzilla.homeX += shiftX
+      godzilla.beamEndX += shiftX
+    }
+    if (Math.abs(godzilla.y - anc.y) > N * 0.65) {
+      const shiftY = Math.round((anc.y - godzilla.y) / N) * N
+      godzilla.y += shiftY
+      godzilla.homeY += shiftY
+      godzilla.beamEndY += shiftY
+    }
+
+    // Physical collision box check against player jet -> instant death
+    if (ej === EJ_FLY && !soloPreLaunch && jets[0] && !jets[0].away && (!isMp() || mpP1Alive) && introT > 1.9 && safeT <= 0) {
+      const lead = jets[0]
+      const gColScale = godzillaVoxelScale()
+      const dx = lead.x - godzilla.x
+      const dy = lead.y - godzilla.y
+      const csG = Math.cos(godzilla.yaw)
+      const snG = Math.sin(godzilla.yaw)
+      const lx = dx * csG + dy * snG
+      const ly = dx * snG - dy * csG
+      const pad = 4 * jetSize()
+      if (
+        Math.abs(lx) <= 11.5 * gColScale + pad &&
+        ly >= -14 * gColScale - pad &&
+        ly <= 12.5 * gColScale + pad &&
+        lead.z >= godzilla.z - 2 &&
+        lead.z <= godzilla.z + 44 * gColScale + 3
+      ) {
+        blastAt(lead.x, lead.y, lead.z, 1.5, 'kill', 1)
+        hull = 0
+        lostJet(7)
+        return
+      }
+    }
+
+    // Pick closest live aerial target (player jet, enemy jets, helicopter, allies) just like SAM tracking
+    const resolveTarget = (kind: typeof godzilla.targetKind, idx: number) => {
+      if (kind === 'player') {
+        const j = jets[0]
+        return j && ej === EJ_FLY && !j.away && truce <= 0 ? { x: j.x, y: j.y, z: j.z } : null
+      }
+      if (kind === 'foe') {
+        const f = foes[idx]
+        return f && f.state === 0 ? { x: f.j.x, y: f.j.y, z: f.j.z } : null
+      }
+      if (kind === 'heli') {
+        return heli.active && heli.state !== 'down' && heli.state !== 'dead' ? { x: heli.x, y: heli.y, z: heli.z + 8 * heliVoxelScale() } : null
+      }
+      if (kind === 'rooster') {
+        return roosterAlive && roosterJet ? { x: roosterJet.x, y: roosterJet.y, z: roosterJet.z } : null
+      }
+      if (kind === 'nighthawk') {
+        return nighthawkAlive && nighthawkJet ? { x: nighthawkJet.x, y: nighthawkJet.y, z: nighthawkJet.z } : null
+      }
+      return null
+    }
+
+    let bestKind: typeof godzilla.targetKind = ''
+    let bestIdx = -1
+    let bestPos: { x: number; y: number; z: number } | null = null
+    let bestD = 1050
+
+    // If actively firing or charging, keep tracking locked target while alive within range
+    if (godzilla.state === 'beam' || godzilla.state === 'charge') {
+      const keep = resolveTarget(godzilla.targetKind, godzilla.targetIdx)
+      if (keep && Math.hypot(keep.x - godzilla.x, keep.y - godzilla.y) < 1200) {
+        bestKind = godzilla.targetKind
+        bestIdx = godzilla.targetIdx
+        bestPos = keep
+      }
+    }
+
+    if (!bestPos) {
+      const tryCand = (kind: typeof godzilla.targetKind, idx: number, pPos: { x: number; y: number; z: number } | null) => {
+        if (!pPos) return
+        const d = Math.hypot(pPos.x - godzilla.x, pPos.y - godzilla.y)
+        if (d < bestD) { bestD = d; bestKind = kind; bestIdx = idx; bestPos = pPos }
+      }
+      tryCand('player', 0, resolveTarget('player', 0))
+      for (let i = 0; i < foes.length; i++) tryCand('foe', i, resolveTarget('foe', i))
+      tryCand('heli', 0, resolveTarget('heli', 0))
+      tryCand('rooster', 0, resolveTarget('rooster', 0))
+      tryCand('nighthawk', 0, resolveTarget('nighthawk', 0))
+    }
+
+    godzilla.targetKind = bestKind
+    godzilla.targetIdx = bestIdx
+
+    const gScale = godzillaVoxelScale()
+    const headBaseZ = godzilla.z + GZ_HEAD_ATTACH[2] * gScale
+
+    // Smooth SAM-like yaw & head elevation lock onto active target
+    if (bestPos) {
+      const desiredYaw = Math.atan2(bestPos.x - godzilla.x, -(bestPos.y - godzilla.y))
+      const yawErr = wrapAngle(desiredYaw - godzilla.yaw)
+      const turnSpd = godzilla.state === 'beam' ? 1.55 : godzilla.state === 'charge' ? 1.8 : 1.15
+      godzilla.yaw = wrapAngle(godzilla.yaw + clamp(yawErr, -turnSpd * dt, turnSpd * dt))
+    }
+
+    godzilla.stateTimer += dt
+    godzilla.screamCooldown -= dt
+    godzilla.attackCooldown -= dt
+
+    if (godzilla.state === 'scream') {
+      godzilla.chargeGlow += (0.55 - godzilla.chargeGlow) * (1 - Math.exp(-dt * 7))
+      godzilla.headPitch += (0.72 - godzilla.headPitch) * (1 - Math.exp(-dt * 8))
+      godzilla.jawOpen += (0.95 - godzilla.jawOpen) * (1 - Math.exp(-dt * 12))
+      if (godzilla.stateTimer >= 2.1) {
+        godzilla.state = 'idle'
+        godzilla.stateTimer = 0
+        godzilla.screamCooldown = 14 + gzRand() * 7
+      }
+      return
+    }
+
+    if (godzilla.state === 'charge') {
+      godzilla.chargeGlow = clamp(godzilla.stateTimer / 0.95, 0, 1)
+      if (bestPos) {
+        const hDist = Math.max(12, Math.hypot(bestPos.x - godzilla.x, bestPos.y - godzilla.y))
+        const targetPitch = clamp(Math.atan2(bestPos.z - headBaseZ, hDist), -0.18, 1.1)
+        godzilla.headPitch += (targetPitch - godzilla.headPitch) * (1 - Math.exp(-dt * 8))
+      }
+      godzilla.jawOpen += (0.78 - godzilla.jawOpen) * (1 - Math.exp(-dt * 9))
+      // PixelFX converging plasma charge wisps around mouth
+      if (((godzilla.stateTimer * 24) | 0) !== (((godzilla.stateTimer - dt) * 24) | 0)) {
+        const mPos = godzillaMouthWorld()
+        const a = gzRand() * Math.PI * 2
+        const sp = 28 + gzRand() * 24
+        addDebris(mPos.x + Math.sin(a) * 14, mPos.y - Math.cos(a) * 14, mPos.z + (gzRand() - 0.5) * 10, -Math.sin(a) * sp, Math.cos(a) * sp, 4, 4)
+      }
+      if (godzilla.stateTimer >= 0.95) {
+        godzilla.state = 'beam'
+        godzilla.stateTimer = 0
+        godzilla.beamT = 0
+        godzilla.beamActive = true
+        godzilla.beamHits.clear()
+        sound('atomicBreath', 0)
+      }
+      return
+    }
+
+    if (godzilla.state === 'beam') {
+      godzilla.beamT += dt
+      godzilla.chargeGlow = 1
+      godzilla.jawOpen += (0.96 - godzilla.jawOpen) * (1 - Math.exp(-dt * 14))
+      const mPos = godzillaMouthWorld()
+      const maxRange = 1150
+      let aimX = mPos.x + Math.sin(godzilla.yaw) * maxRange * Math.cos(godzilla.headPitch)
+      let aimY = mPos.y - Math.cos(godzilla.yaw) * maxRange * Math.cos(godzilla.headPitch)
+      let aimZ = mPos.z + maxRange * Math.sin(godzilla.headPitch)
+
+      if (bestPos) {
+        const hDist = Math.max(12, Math.hypot(bestPos.x - godzilla.x, bestPos.y - godzilla.y))
+        const targetPitch = clamp(Math.atan2(bestPos.z - mPos.z, hDist), -0.22, 1.15)
+        godzilla.headPitch += (targetPitch - godzilla.headPitch) * (1 - Math.exp(-dt * 6.5))
+      }
+
+      // Compute beam direction vector from yaw + headPitch (clamped smoothly toward locked target)
+      const ch = Math.cos(godzilla.headPitch)
+      let bfx = Math.sin(godzilla.yaw) * ch
+      let bfy = -Math.cos(godzilla.yaw) * ch
+      let bfz = Math.sin(godzilla.headPitch)
+      if (bestPos) {
+        const dx = bestPos.x - mPos.x
+        const dy = bestPos.y - mPos.y
+        const dz = bestPos.z - mPos.z
+        const dl = Math.hypot(dx, dy, dz) || 1
+        // Only steer directly onto target if horizontally aligned within ~0.32 rad
+        const yawDiff = Math.abs(wrapAngle(Math.atan2(dx, -dy) - godzilla.yaw))
+        if (yawDiff < 0.36) {
+          bfx = dx / dl
+          bfy = dy / dl
+          bfz = dz / dl
+        }
+      }
+      godzilla.beamFx = bfx
+      godzilla.beamFy = bfy
+      godzilla.beamFz = bfz
+
+      // Check segment proximity against terrain/buildings and all aircraft
+      let endDist = maxRange
+      const stepRay = 14
+      for (let d = 28; d <= maxRange; d += stepRay) {
+        const rx = mPos.x + bfx * d
+        const ry = mPos.y + bfy * d
+        const rz = mPos.z + bfz * d
+        if (rz <= groundAt(rx, ry)) {
+          endDist = d
+          break
+        }
+      }
+      aimX = mPos.x + bfx * endDist
+      aimY = mPos.y + bfy * endDist
+      aimZ = mPos.z + bfz * endDist
+      godzilla.beamEndX = aimX
+      godzilla.beamEndY = aimY
+      godzilla.beamEndZ = aimZ
+
+      // Atomic breath damage (default 5 hull bars instantly once per target per 3s blast!)
+      const breathDmg = clamp(Math.round(p.godzillaBreathDamage ?? 5), 1, 20)
+      const hitRadiusJet = 18 * jetSize()
+      const hitRadiusHeli = 24
+      const checkBeamHit = (key: string, tx: number, ty: number, tz: number, r: number): boolean => {
+        if (godzilla.beamHits.has(key)) return false
+        const sdx = aimX - mPos.x
+        const sdy = aimY - mPos.y
+        const sdz = aimZ - mPos.z
+        const sl2 = sdx * sdx + sdy * sdy + sdz * sdz
+        if (sl2 < 1) return false
+        const u = clamp(((tx - mPos.x) * sdx + (ty - mPos.y) * sdy + (tz - mPos.z) * sdz) / sl2, 0, 1)
+        const cx = mPos.x + sdx * u - tx
+        const cy = mPos.y + sdy * u - ty
+        const cz = mPos.z + sdz * u - tz
+        if (cx * cx + cy * cy + cz * cz <= r * r) {
+          godzilla.beamHits.add(key)
+          return true
+        }
+        return false
+      }
+
+      if (ej === EJ_FLY && !jets[0].away && truce <= 0 && (!isMp() || mpP1Alive)) {
+        const lead = jets[0]
+        if (checkBeamHit('player', lead.x, lead.y, lead.z, hitRadiusJet)) {
+          blastAt(lead.x, lead.y, lead.z, 1.35, 'blast', 1)
+          hitPlayer(breathDmg, 7)
+        }
+      }
+      for (let i = 0; i < foes.length; i++) {
+        const f = foes[i]
+        if (f.state !== 0) continue
+        if (checkBeamHit(`foe-${i}`, f.j.x, f.j.y, f.j.z, hitRadiusJet)) {
+          blastAt(f.j.x, f.j.y, f.j.z, 1.25, 'blast', 0)
+          hitFoe(i, breathDmg, false, 7)
+        }
+      }
+      if (heli.active && heli.state !== 'down' && heli.state !== 'dead') {
+        const hz = heli.z + 10 * heliVoxelScale()
+        if (checkBeamHit('heli', heli.x, heli.y, hz, hitRadiusHeli)) {
+          blastAt(heli.x, heli.y, hz, 1.25, 'blast', 0)
+          damageHeli(breathDmg, 0)
+        }
+      }
+      if (roosterAlive && roosterJet && checkBeamHit('rooster', roosterJet.x, roosterJet.y, roosterJet.z, hitRadiusJet)) {
+        blastAt(roosterJet.x, roosterJet.y, roosterJet.z, 1.2, 'blast', 0)
+        damageRooster(breathDmg)
+      }
+      if (nighthawkAlive && nighthawkJet && checkBeamHit('nighthawk', nighthawkJet.x, nighthawkJet.y, nighthawkJet.z, hitRadiusJet)) {
+        blastAt(nighthawkJet.x, nighthawkJet.y, nighthawkJet.z, 1.2, 'blast', 0)
+        damageNighthawk(breathDmg)
+      }
+
+      // Continuous PixelFX spark & blue plume at beam termination / mouth
+      if ((smokeHead & 1) === 0 && endDist < maxRange) {
+        addSmoke(aimX, aimY, aimZ + 2, 3.2 * jetSize(), (gzRand() - 0.5) * 32, (gzRand() - 0.5) * 32, 0.78, 0.7, 2)
+      }
+      const camD = Math.hypot(mPos.x - cam.x, mPos.y - cam.y)
+      if (camD < 360) shake = Math.max(shake, 0.14 * (1 - camD / 360))
+
+      // Exact 3-second atomic breath beam duration
+      if (godzilla.beamT >= 3.0) {
+        godzilla.beamActive = false
+        godzilla.state = 'idle'
+        godzilla.stateTimer = 0
+        godzilla.attackCooldown = 6.2 + gzRand() * 3.8
+      }
+      return
+    }
+
+    // 'idle' / 'roam' within park area
+    godzilla.beamActive = false
+    godzilla.chargeGlow *= Math.exp(-dt * 2.5)
+    godzilla.jawOpen += (0.16 - godzilla.jawOpen) * (1 - Math.exp(-dt * 5))
+    if (bestPos) {
+      const hDist = Math.max(20, Math.hypot(bestPos.x - godzilla.x, bestPos.y - godzilla.y))
+      const lookPitch = clamp(Math.atan2(bestPos.z - headBaseZ, hDist), -0.1, 0.85)
+      godzilla.headPitch += (lookPitch - godzilla.headPitch) * (1 - Math.exp(-dt * 4))
+    } else {
+      godzilla.headPitch += (0.22 - godzilla.headPitch) * (1 - Math.exp(-dt * 4))
+    }
+
+    if (godzilla.state === 'roam') {
+      const stepSpd = 6.5 * Math.min(2.2, clamp(p.godzillaSize ?? 1.4, 1, 7))
+      const nx = godzilla.x + Math.sin(godzilla.yaw) * stepSpd * dt
+      const ny = godzilla.y - Math.cos(godzilla.yaw) * stepSpd * dt
+      if (Math.hypot(nx - godzilla.homeX, ny - godzilla.homeY) < 28 && groundAt(nx, ny) <= 8 && matAt(nx, ny) >= 4) {
+        godzilla.x = nx
+        godzilla.y = ny
+        godzilla.z = groundAt(nx, ny)
+        godzilla.walkPhase += dt * 4.5
+      }
+      if (godzilla.stateTimer >= 3.2) {
+        godzilla.state = 'idle'
+        godzilla.stateTimer = 0
+      }
+    } else {
+      godzilla.walkPhase += dt * 1.4
+      if (godzilla.stateTimer >= 3.5) {
+        godzilla.state = 'roam'
+        godzilla.stateTimer = 0
+      }
+    }
+
+    // Trigger atomic breath attack or periodic scream
+    if (godzilla.attackCooldown <= 0 && bestPos && Math.hypot(bestPos.x - godzilla.x, bestPos.y - godzilla.y) < 980) {
+      godzilla.state = 'charge'
+      godzilla.stateTimer = 0
+      return
+    }
+    if (godzilla.screamCooldown <= 0) {
+      godzilla.state = 'scream'
+      godzilla.stateTimer = 0
+      sound('godzillaScream', 0)
+    }
+  }
+
+  // ── City King Kong Boss (spawns randomly on skyscraper rooftops, 200 Hull bars, chest-beat & rooftop slam)
+  function syncKingKong(forceReset = false) {
+    if (!isCityWorld()) {
+      kingKong.active = false
+      kingKong.state = 'dead'
+      lockKong = false
+      return
+    }
+    if (!forceReset && kingKong.active) return
+    kingKong.seed = ((p.seed | 0) * 31337 + ((time * 1000) | 0) + 5150) >>> 0 || 5150
+    const anc = heliAnchor()
+    let rx = anc.x - 160
+    let ry = anc.y - 260
+    let rz = Math.max(18, groundAt(rx, ry))
+    if (cityRoofs.length > 0) {
+      if (forceReset && time < 2) {
+        let bestD = 1e9
+        for (const rf of cityRoofs) {
+          const tx = anc.x + ((((rf.x - anc.x) % N) + N * 1.5) % N - N * 0.5)
+          const ty = anc.y + ((((rf.y - anc.y) % N) + N * 1.5) % N - N * 0.5)
+          const d = Math.hypot(tx - anc.x, ty - anc.y)
+          if (d >= 130 && d < bestD) { bestD = d; rx = tx; ry = ty; rz = groundAt(tx, ty) || rf.z }
+        }
+      } else {
+        const rf = cityRoofs[(kkRand() * cityRoofs.length) | 0]
+        rx = anc.x + ((((rf.x - anc.x) % N) + N * 1.5) % N - N * 0.5)
+        ry = anc.y + ((((rf.y - anc.y) % N) + N * 1.5) % N - N * 0.5)
+        rz = groundAt(rx, ry) || rf.z
+      }
+    }
+    kingKong.active = true
+    kingKong.state = 'chestBeat'
+    kingKong.x = rx
+    kingKong.y = ry
+    kingKong.z = rz
+    kingKong.yaw = Math.atan2(anc.x - rx, -(anc.y - ry))
+    kingKong.maxHp = 200
+    kingKong.hp = 200
+    kingKong.animT = 0
+    kingKong.stateTimer = 4.2
+    kingKong.slamFired = false
+    kingKong.respawnTimer = 0
+    lockKong = false
+  }
+
+  function damageKingKong(damage = 1, ownerCh = 1) {
+    if (!kingKong.active || kingKong.state === 'dead') return
+    kingKong.hp = Math.max(0, kingKong.hp - damage)
+    for (let k = 0; k < 4; k++) {
+      addDebris(
+        kingKong.x,
+        kingKong.y,
+        kingKong.z + 14 * KINGKONG_VOXEL_SCALE,
+        (hash8(k * 37 + smokeHead) - 128) * 0.45,
+        (hash8(k * 19 + 11) - 128) * 0.45,
+        22 + hash8(k * 13) * 0.28,
+        4,
+      )
+    }
+    if (kingKong.hp > 0) {
+      sound('hit', ownerCh)
+      return
+    }
+    kingKong.state = 'dead'
+    kingKong.respawnTimer = 18
+    if (lockKong) { lockKong = false; lockT = 0 }
+    for (const m of missiles) if (m.targetMonster === 'kong') m.targetMonster = ''
+    blastAt(kingKong.x, kingKong.y, kingKong.z + 14 * KINGKONG_VOXEL_SCALE, 1.9, 'kill', ownerCh)
+    for (let k = 0; k < 10; k++) {
+      addDebris(
+        kingKong.x,
+        kingKong.y,
+        kingKong.z + 14 * KINGKONG_VOXEL_SCALE,
+        (hash8(k * 43 + 7) - 128) * 0.85,
+        (hash8(k * 29 + 5) - 128) * 0.85,
+        30 + hash8(k * 17) * 0.35,
+        k & 1,
+      )
+    }
+    if (!isMp() && !eagleShield && !drill && ej === EJ_FLY) {
+      kills++
+      did.downed++
+      streak++
+    }
+  }
+
+  function stepKingKong(dt: number) {
+    if (!isCityWorld()) {
+      if (kingKong.active) {
+        kingKong.active = false
+        kingKong.state = 'dead'
+      }
+      return
+    }
+    if (!kingKong.active) syncKingKong(true)
+    if (kingKong.state === 'dead') {
+      kingKong.respawnTimer -= dt
+      if (kingKong.respawnTimer <= 0) syncKingKong(true)
+      return
+    }
+    const anc = heliAnchor()
+    if (Math.abs(kingKong.x - anc.x) > N * 0.65) kingKong.x += Math.round((anc.x - kingKong.x) / N) * N
+    if (Math.abs(kingKong.y - anc.y) > N * 0.65) kingKong.y += Math.round((anc.y - kingKong.y) / N) * N
+    kingKong.z = groundAt(kingKong.x, kingKong.y)
+
+    // Physical collision box check against player jet -> instant death
+    if (ej === EJ_FLY && !soloPreLaunch && jets[0] && !jets[0].away && (!isMp() || mpP1Alive) && introT > 1.9 && safeT <= 0) {
+      const lead = jets[0]
+      const kScale = KINGKONG_VOXEL_SCALE
+      const dx = lead.x - kingKong.x
+      const dy = lead.y - kingKong.y
+      const csK = Math.cos(kingKong.yaw)
+      const snK = Math.sin(kingKong.yaw)
+      const lx = dx * csK + dy * snK
+      const ly = dx * snK - dy * csK
+      const pad = 4 * jetSize()
+      if (
+        Math.abs(lx) <= 12 * kScale + pad &&
+        Math.abs(ly) <= 8.5 * kScale + pad &&
+        lead.z >= kingKong.z - 2 &&
+        lead.z <= kingKong.z + 27 * kScale + 3
+      ) {
+        blastAt(lead.x, lead.y, lead.z, 1.5, 'kill', 1)
+        hull = 0
+        lostJet(7)
+        return
+      }
+    }
+
+    const targetYaw = Math.atan2(anc.x - kingKong.x, -(anc.y - kingKong.y))
+    const yawErr = wrapAngle(targetYaw - kingKong.yaw)
+    kingKong.yaw = wrapAngle(kingKong.yaw + clamp(yawErr, -1.2 * dt, 1.2 * dt))
+
+    kingKong.animT += dt
+    kingKong.stateTimer -= dt
+    if (kingKong.state === 'slam' && !kingKong.slamFired && kingKong.animT >= 0.72) {
+      kingKong.slamFired = true
+      // PixelFX rooftop concrete dust burst
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2
+        addSmoke(kingKong.x + Math.sin(a) * 6, kingKong.y - Math.cos(a) * 6, kingKong.z + 2, 2.2, Math.sin(a) * 24, -Math.cos(a) * 24, 0.55, 0.6, 0)
+      }
+    }
+    if (kingKong.stateTimer <= 0) {
+      const r = kkRand()
+      if (r < 0.42) {
+        kingKong.state = 'chestBeat'
+        kingKong.stateTimer = 3.2 + kkRand() * 2.2
+      } else if (r < 0.7) {
+        kingKong.state = 'slam'
+        kingKong.stateTimer = 1.6
+        kingKong.slamFired = false
+      } else {
+        kingKong.state = 'idle'
+        kingKong.stateTimer = 3.4 + kkRand() * 2.6
+      }
+      kingKong.animT = 0
+    }
   }
 
   function stepEnemyFlares(dt) {
@@ -5384,6 +6279,17 @@ const af1PalDim = new Uint32Array(96)
     const fz = ax.fz * 0.6
     return (dx * ax.fx + dy * ax.fy + dz * fz) / (d * Math.hypot(ax.fx, ax.fy, fz))
   }
+  function inSightsPoint(shooter, tx, ty, tz, range) {
+    if (!shooter) return -2
+    const dx = tx - shooter.x
+    const dy = ty - shooter.y
+    const dz = (tz - shooter.z) * 0.6
+    const d = Math.hypot(dx, dy, dz)
+    if (d > range || d < 1) return -2
+    const ax = axes(shooter)
+    const fz = ax.fz * 0.6
+    return (dx * ax.fx + dy * ax.fy + dz * fz) / (d * Math.hypot(ax.fx, ax.fy, fz))
+  }
   /** how squarely an enemy is in the lead jet's sights (1 dead ahead … −1 behind), or −2 if it cannot be locked on to at all */
   function inSights(i, range, shooter = jets[0]) {
     const f = foes[i]
@@ -5781,8 +6687,8 @@ const af1PalDim = new Uint32Array(96)
         addSmoke(lead0().x, lead0().y, lead0().z, 1.4 * sc + 0.6, 0, 0, hull <= 1.5 ? 0.7 : 0.45, 1.1, 2)
       }
     }
-    // P1 sights: lock onto nearest/centered target among foes, Player 2, or AI helicopter
-    if (!armed()) { lockOn = -1; lockP2 = false; lockHeli = false; lockT = 0 } else {
+    // P1 sights: lock onto nearest/centered target among foes, Player 2, AI helicopter, or City Kaiju
+    if (!armed()) { lockOn = -1; lockP2 = false; lockHeli = false; lockGz = false; lockKong = false; lockT = 0 } else {
       let bestType = 'none'
       let bestIdx = -1
       let bestC = Math.cos(0.4)
@@ -5794,26 +6700,42 @@ const af1PalDim = new Uint32Array(96)
         const ch = inSightsJet(jets[0], heli, LOCK_RANGE)
         if (ch > bestC) { bestC = ch; bestType = 'heli' }
       }
+      if (godzilla.active && godzilla.state !== 'dead') {
+        const cg = inSightsPoint(jets[0], godzilla.x, godzilla.y, godzilla.z + 24 * godzillaVoxelScale(), LOCK_RANGE * 1.35)
+        if (cg > bestC) { bestC = cg; bestType = 'godzilla' }
+      }
+      if (kingKong.active && kingKong.state !== 'dead') {
+        const ck = inSightsPoint(jets[0], kingKong.x, kingKong.y, kingKong.z + 13 * KINGKONG_VOXEL_SCALE, LOCK_RANGE * 1.2)
+        if (ck > bestC) { bestC = ck; bestType = 'kong' }
+      }
       for (let i = 0; i < foes.length; i++) {
         const c = inSights(i, LOCK_RANGE, jets[0])
         if (c > bestC) { bestC = c; bestType = 'foe'; bestIdx = i }
       }
-      const lockedAlready = lockT >= LOCK_TIME && (lockP2 || lockHeli || lockOn >= 0)
+      const lockedAlready = lockT >= LOCK_TIME && (lockP2 || lockHeli || lockGz || lockKong || lockOn >= 0)
       if (lockedAlready) {
         const keepC = lockP2
           ? (isMp() && p2.alive ? inSightsJet(jets[0], p2.jet, LOCK_RANGE * 1.25) : -2)
           : lockHeli
             ? (heli.active && heli.state !== 'down' && heli.state !== 'dead' ? inSightsJet(jets[0], heli, LOCK_RANGE * 1.25) : -2)
-            : inSights(lockOn, LOCK_RANGE * 1.25, jets[0])
-        if (keepC < Math.cos(0.92)) { lockOn = -1; lockP2 = false; lockHeli = false; lockT = 0 }
+            : lockGz
+              ? (godzilla.active && godzilla.state !== 'dead' ? inSightsPoint(jets[0], godzilla.x, godzilla.y, godzilla.z + 24 * godzillaVoxelScale(), LOCK_RANGE * 1.5) : -2)
+              : lockKong
+                ? (kingKong.active && kingKong.state !== 'dead' ? inSightsPoint(jets[0], kingKong.x, kingKong.y, kingKong.z + 13 * KINGKONG_VOXEL_SCALE, LOCK_RANGE * 1.35) : -2)
+                : inSights(lockOn, LOCK_RANGE * 1.25, jets[0])
+        if (keepC < Math.cos(0.92)) { lockOn = -1; lockP2 = false; lockHeli = false; lockGz = false; lockKong = false; lockT = 0 }
       } else {
         const sameTarget =
           (bestType === 'p2' && lockP2) ||
           (bestType === 'heli' && lockHeli) ||
-          (bestType === 'foe' && !lockP2 && !lockHeli && bestIdx === lockOn)
+          (bestType === 'godzilla' && lockGz) ||
+          (bestType === 'kong' && lockKong) ||
+          (bestType === 'foe' && !lockP2 && !lockHeli && !lockGz && !lockKong && bestIdx === lockOn)
         if (!sameTarget) {
           lockP2 = bestType === 'p2'
           lockHeli = bestType === 'heli'
+          lockGz = bestType === 'godzilla'
+          lockKong = bestType === 'kong'
           lockOn = bestType === 'foe' ? bestIdx : -1
           lockT = 0
         } else if (bestType !== 'none') {
@@ -6048,6 +6970,42 @@ const af1PalDim = new Uint32Array(96)
           struck = true
         }
       }
+      if (!struck && owner === 0 && godzilla.active && godzilla.state !== 'dead') {
+        const gScale = godzillaVoxelScale()
+        const sdx = shots[o] - prevX
+        const sdy = shots[o + 1] - prevY
+        const sdz = shots[o + 2] - prevZ
+        const segLenSq = sdx * sdx + sdy * sdy + sdz * sdz
+        const gzMidZ = godzilla.z + 22 * gScale
+        const tClose = segLenSq > 1e-6 ? clamp(((godzilla.x - prevX) * sdx + (godzilla.y - prevY) * sdy + (gzMidZ - prevZ) * sdz) / segLenSq, 0, 1) : 0
+        const px = prevX + sdx * tClose
+        const py = prevY + sdy * tClose
+        const pz = prevZ + sdz * tClose
+        const gzR = 12 * gScale + 3
+        if (Math.hypot(px - godzilla.x, py - godzilla.y) < gzR && pz >= godzilla.z - 2 && pz <= godzilla.z + 45 * gScale) {
+          const shotDmg = (batwing || xjet) && !isMp() ? 3 : 1
+          damageGodzilla(shotDmg, 1)
+          struck = true
+        }
+      }
+      if (!struck && owner === 0 && kingKong.active && kingKong.state !== 'dead') {
+        const kScale = KINGKONG_VOXEL_SCALE
+        const sdx = shots[o] - prevX
+        const sdy = shots[o + 1] - prevY
+        const sdz = shots[o + 2] - prevZ
+        const segLenSq = sdx * sdx + sdy * sdy + sdz * sdz
+        const kkMidZ = kingKong.z + 13 * kScale
+        const tClose = segLenSq > 1e-6 ? clamp(((kingKong.x - prevX) * sdx + (kingKong.y - prevY) * sdy + (kkMidZ - prevZ) * sdz) / segLenSq, 0, 1) : 0
+        const px = prevX + sdx * tClose
+        const py = prevY + sdy * tClose
+        const pz = prevZ + sdz * tClose
+        const kkR = 10 * kScale + 3
+        if (Math.hypot(px - kingKong.x, py - kingKong.y) < kkR && pz >= kingKong.z - 2 && pz <= kingKong.z + 28 * kScale) {
+          const shotDmg = (batwing || xjet) && !isMp() ? 3 : 1
+          damageKingKong(shotDmg, 1)
+          struck = true
+        }
+      }
       if (struck) { shots[o + 6] = -1e9; continue }
       const gUnder = groundAt(shots[o], shots[o + 1])
       if (shots[o + 2] <= gUnder) {
@@ -6219,10 +7177,57 @@ const af1PalDim = new Uint32Array(96)
             damageHeli(99, m.owner === 2 ? 2 : 1)
             continue
           }
+        } else if (m.targetMonster === 'godzilla' && godzilla.active && godzilla.state !== 'dead') {
+          const gScale = godzillaVoxelScale()
+          const gx = godzilla.x - m.x
+          const gy = godzilla.y - m.y
+          const gz = godzilla.z + 24 * gScale - m.z
+          const far = Math.hypot(gx, gy, gz)
+          const al = far || 1
+          const cosA = clamp((m.fx * gx + m.fy * gy + m.fz * gz) / al, -1, 1)
+          const off = Math.acos(cosA)
+          const turn = MISSILE_TURN * up
+          const k = off < 1e-4 ? 1 : Math.min(1, (turn * dt) / off)
+          m.fx += (gx / al - m.fx) * k
+          m.fy += (gy / al - m.fy) * k
+          m.fz += (gz / al - m.fz) * k
+          const fl = Math.hypot(m.fx, m.fy, m.fz) || 1
+          m.fx /= fl; m.fy /= fl; m.fz /= fl
+          if (far < 14 * gScale + m.s * dt) {
+            m.on = false
+            const mMult = (batwing || xjet) && !isMp() ? 3 : 1
+            blastAt(godzilla.x, godzilla.y, godzilla.z + 24 * gScale, 1.4, 'explosion', 1)
+            damageGodzilla(18 * mMult, 1)
+            continue
+          }
+        } else if (m.targetMonster === 'kong' && kingKong.active && kingKong.state !== 'dead') {
+          const kScale = KINGKONG_VOXEL_SCALE
+          const gx = kingKong.x - m.x
+          const gy = kingKong.y - m.y
+          const gz = kingKong.z + 13 * kScale - m.z
+          const far = Math.hypot(gx, gy, gz)
+          const al = far || 1
+          const cosA = clamp((m.fx * gx + m.fy * gy + m.fz * gz) / al, -1, 1)
+          const off = Math.acos(cosA)
+          const turn = MISSILE_TURN * up
+          const k = off < 1e-4 ? 1 : Math.min(1, (turn * dt) / off)
+          m.fx += (gx / al - m.fx) * k
+          m.fy += (gy / al - m.fy) * k
+          m.fz += (gz / al - m.fz) * k
+          const fl = Math.hypot(m.fx, m.fy, m.fz) || 1
+          m.fx /= fl; m.fy /= fl; m.fz /= fl
+          if (far < 12 * kScale + m.s * dt) {
+            m.on = false
+            const mMult = (batwing || xjet) && !isMp() ? 3 : 1
+            blastAt(kingKong.x, kingKong.y, kingKong.z + 13 * kScale, 1.3, 'explosion', 1)
+            damageKingKong(15 * mMult, 1)
+            continue
+          }
         } else {
           if (m.target >= 0) m.target = -1
           if (m.targetPlayer >= 0) m.targetPlayer = -1
           if (m.targetHeli) m.targetHeli = false
+          if (m.targetMonster) m.targetMonster = ''
         }
         m.puff -= dt
         if (m.puff <= 0 && (burn < MISSILE_BURN || m.sure)) {
@@ -6234,7 +7239,7 @@ const af1PalDim = new Uint32Array(96)
       m.y += m.fy * m.s * dt
       m.z += (m.fz * m.s + m.drop) * dt
       const ground = groundAt(m.x, m.y)
-      if (m.z <= ground + 1 || m.t > (m.target >= 0 || m.targetPlayer >= 0 || m.targetHeli ? (m.sure ? 8 : 6.5) : 3.4)) {
+      if (m.z <= ground + 1 || m.t > (m.target >= 0 || m.targetPlayer >= 0 || m.targetHeli || m.targetMonster ? (m.sure ? 8 : 6.5) : 3.4)) {
         m.on = false
         blastAt(m.x, m.y, Math.max(m.z, ground + 1))
       }
@@ -7466,7 +8471,7 @@ function drawAF1Sight(framed) {
       painter.add(heliTailRotorModel, pose, txPx, tyPx, td, lightIn)
     }
 
-    painter.end(fb, zbuf, W, H, baseV - 0.5, heliInkPals, outlineCol, 1.5 * gHeli)
+    painter.end(fb, zbuf, W, H, baseV - 0.5, heliInkPals, outlineCol, 1.5 * gHeli, null, baseV)
 
     // Subtle high-RPM rotor motion blur disc arcs
     if (heli.rotorRpm > 0.7 && voxPx > 0.25) {
@@ -7548,6 +8553,429 @@ function drawAF1Sight(framed) {
         thread(x, y - d, x + d, y, col, far, 256)
         thread(x + d, y, x, y + d, col, far, 256)
         thread(x, y + d, x - d, y, col, far, 256)
+      }
+    }
+  }
+
+  function drawGodzilla() {
+    if (!godzilla.active || godzilla.state === 'dead') return
+    const gScale = godzillaVoxelScale()
+    if (!project(godzilla.x, godzilla.y, godzilla.z + 22 * gScale)) return
+    const midX = prX
+    const midY = prY
+    const midM = prM
+    const midV = prV
+    const voxPx = midM * gScale
+    if (voxPx < 0.08) return
+
+    const cs = Math.cos(godzilla.yaw)
+    const sn = Math.sin(godzilla.yaw)
+    const rx = cs, ry = sn, rz = 0
+    const fx = sn, fy = -cs, fz = 0
+    const ux = 0, uy = 0, uz = 1
+    const lx = -sunX
+    const ly = -sunY
+    const lz = 1.1
+
+    const setPartPose = (
+      px: number, py: number, pz: number,
+      qx: number, qy: number, qz: number,
+      wx: number, wy: number, wz: number,
+    ) => {
+      const xs = [px, qx, wx]
+      const ys = [py, qy, wy]
+      const zs = [pz, qz, wz]
+      for (let n = 0; n < 3; n++) {
+        const ex = xs[n]
+        const ey = ys[n]
+        const ez = zs[n]
+        const eV = -(ex * vSin + ey * vCos)
+        pose[n * 3] = voxPx * (ex * vCos - ey * vSin)
+        pose[n * 3 + 1] = -voxPx * (ez + vTan * eV)
+        pose[n * 3 + 2] = gScale * eV
+        lightIn[n] = ex * lx + ey * ly + ez * lz
+      }
+    }
+
+    const pulseCharge = godzilla.state === 'beam' || (godzilla.chargeGlow > 0.35 && (((time * 14) | 0) & 1) === 0)
+    const pal = pulseCharge ? gzChargeInkPals : gzInkPals
+
+    painter.begin(midX, midY, Math.min(480, 32 * voxPx))
+
+    // 1. Torso & legs (feet anchored at -22 voxels below visual center)
+    setPartPose(rx, ry, rz, fx, fy, fz, ux, uy, uz)
+    const b0 = pose[0], b1 = pose[1], b2 = pose[2]
+    const b3 = pose[3], b4 = pose[4], b5 = pose[5]
+    const b6 = pose[6], b7 = pose[7], b8 = pose[8]
+    const feetX = midX - 22 * b6
+    const feetY = midY - 22 * b7
+    const feetD = -22 * b8
+    painter.add(gzTorsoModel, pose, feetX, feetY, feetD, lightIn)
+
+    // 2. Swaying Tail
+    {
+      const [tlx, tly, tlz] = GZ_TAIL_ATTACH
+      const txPx = feetX + tlx * b0 + tly * b3 + tlz * b6
+      const tyPx = feetY + tlx * b1 + tly * b4 + tlz * b7
+      const td = feetD + tlx * b2 + tly * b5 + tlz * b8
+      const tailSway = Math.sin(godzilla.walkPhase * 1.15 + time * 1.4) * 0.24
+      const ct = Math.cos(tailSway)
+      const st = Math.sin(tailSway)
+      setPartPose(
+        rx * ct + fx * st, ry * ct + fy * st, rz * ct + fz * st,
+        fx * ct - rx * st, fy * ct - ry * st, fz * ct - rz * st,
+        ux, uy, uz,
+      )
+      painter.add(gzTailModel, pose, txPx, tyPx, td, lightIn)
+    }
+
+    // 3. Left & Right Clawed Arms
+    const armConfigs: Array<[typeof gzArmLModel, readonly [number, number, number], number]> = [
+      [gzArmLModel, GZ_ARM_L_ATTACH, -1],
+      [gzArmRModel, GZ_ARM_R_ATTACH, 1],
+    ]
+    for (const [armModel, [alx, aly, alz], side] of armConfigs) {
+      const axPx = feetX + alx * b0 + aly * b3 + alz * b6
+      const ayPx = feetY + alx * b1 + aly * b4 + alz * b7
+      const ad = feetD + alx * b2 + aly * b5 + alz * b8
+      const armPitch =
+        godzilla.state === 'scream' || godzilla.state === 'charge'
+          ? 0.48 + 0.14 * Math.sin(time * 9 + side)
+          : 0.16 * Math.sin(godzilla.walkPhase + side * 1.5)
+      const cap = Math.cos(armPitch)
+      const sap = Math.sin(armPitch)
+      setPartPose(
+        rx, ry, rz,
+        fx * cap + ux * sap, fy * cap + uy * sap, fz * cap + uz * sap,
+        ux * cap - fx * sap, uy * cap - fy * sap, uz * cap - fz * sap,
+      )
+      painter.add(armModel, pose, axPx, ayPx, ad, lightIn)
+    }
+
+    // 4. Articulated Upper Skull & Hinged Roaring Lower Jaw
+    {
+      const [hlx, hly, hlz] = GZ_HEAD_ATTACH
+      const hxPx = feetX + hlx * b0 + hly * b3 + hlz * b6
+      const hyPx = feetY + hlx * b1 + hly * b4 + hlz * b7
+      const hd = feetD + hlx * b2 + hly * b5 + hlz * b8
+
+      const ch = Math.cos(godzilla.headPitch)
+      const sh = Math.sin(godzilla.headPitch)
+      const hfx = fx * ch + ux * sh
+      const hfy = fy * ch + uy * sh
+      const hfz = fz * ch + uz * sh
+      const hux = ux * ch - fx * sh
+      const huy = uy * ch - fy * sh
+      const huz = uz * ch - fz * sh
+      setPartPose(rx, ry, rz, hfx, hfy, hfz, hux, huy, huz)
+      const hb0 = pose[0], hb1 = pose[1], hb2 = pose[2]
+      const hb3 = pose[3], hb4 = pose[4], hb5 = pose[5]
+      const hb6 = pose[6], hb7 = pose[7], hb8 = pose[8]
+      painter.add(gzHeadModel, pose, hxPx, hyPx, hd, lightIn)
+
+      const [jlx, jly, jlz] = GZ_JAW_IN_HEAD
+      const jxPx = hxPx + jlx * hb0 + jly * hb3 + jlz * hb6
+      const jyPx = hyPx + jlx * hb1 + jly * hb4 + jlz * hb7
+      const jd = hd + jlx * hb2 + jly * hb5 + jlz * hb8
+      const jawAngle = godzilla.headPitch - godzilla.jawOpen * 0.72
+      const cj = Math.cos(jawAngle)
+      const sj = Math.sin(jawAngle)
+      setPartPose(
+        rx, ry, rz,
+        fx * cj + ux * sj, fy * cj + uy * sj, fz * cj + uz * sj,
+        ux * cj - fx * sj, uy * cj - fy * sj, uz * cj - fz * sj,
+      )
+      painter.add(gzJawModel, pose, jxPx, jyPx, jd, lightIn)
+    }
+
+    painter.end(fb, zbuf, W, H, midV - 4 * gScale, pal, outlineCol, 1.6 * gScale, null, midV)
+
+    // Converging PixelFX atomic charge orb at Godzilla's jaws during charge-up
+    if (godzilla.state === 'charge' && godzilla.chargeGlow > 0.08) {
+      const mPos = godzillaMouthWorld()
+      if (project(mPos.x, mPos.y, mPos.z)) {
+        const mx = prX
+        const my = prY
+        const mv = prV - 3
+        const rad = Math.max(2, Math.round((3 + 7 * godzilla.chargeGlow) * Math.min(2.2, prM * gScale * 0.55)))
+        ball(mx, my, rad * 1.45, pack(28, 152, 255), mv, Math.round(135 * godzilla.chargeGlow), true)
+        ball(mx, my, rad * 0.72, pack(220, 248, 255), mv, Math.round(230 * godzilla.chargeGlow), false)
+      }
+    }
+  }
+
+  function drawAtomicBreath() {
+    if (!godzilla.active || !godzilla.beamActive || godzilla.state !== 'beam') return
+    const mPos = godzillaMouthWorld()
+    const ex = godzilla.beamEndX
+    const ey = godzilla.beamEndY
+    const ez = godzilla.beamEndZ
+    const colOuter = pack(24, 148, 255)
+    const colMid = pack(96, 224, 255)
+    const colCore = pack(242, 252, 255)
+    const gScale = godzillaVoxelScale()
+    const pulse = 0.85 + 0.15 * Math.sin(time * 38)
+    const segs = 26
+
+    for (let i = 0; i < segs; i++) {
+      const u0 = i / segs
+      const u1 = (i + 1) / segs
+      const wx0 = mPos.x + (ex - mPos.x) * u0
+      const wy0 = mPos.y + (ey - mPos.y) * u0
+      const wz0 = mPos.z + (ez - mPos.z) * u0
+      const wx1 = mPos.x + (ex - mPos.x) * u1
+      const wy1 = mPos.y + (ey - mPos.y) * u1
+      const wz1 = mPos.z + (ez - mPos.z) * u1
+      if (!project(wx0, wy0, wz0)) continue
+      const x0 = prX, y0 = prY, v0 = prV, m0 = prM
+      if (!project(wx1, wy1, wz1)) continue
+      const x1 = prX, y1 = prY, v1 = prV
+      const vMin = Math.min(v0, v1) - 3
+      const rad = clamp(Math.round((2.6 * gScale * m0 * 0.42 + 1.5) * pulse), 2, 16)
+
+      // Outer electric-cyan aura
+      for (let off = -rad; off <= rad; off++) {
+        thread(x0 + off, y0, x1 + off, y1, colOuter, vMin, Math.abs(off) >= rad ? 130 : 210)
+        thread(x0, y0 + off, x1, y1 + off, colOuter, vMin, Math.abs(off) >= rad ? 130 : 210)
+      }
+      // Bright azure inner body
+      const midR = Math.max(1, Math.round(rad * 0.58))
+      for (let off = -midR; off <= midR; off++) {
+        thread(x0 + off, y0, x1 + off, y1, colMid, vMin, 245)
+        thread(x0, y0 + off, x1, y1 + off, colMid, vMin, 245)
+      }
+      // White-hot plasma core
+      thread(x0, y0, x1, y1, colCore, vMin, 256)
+
+      // PixelFX animated energy rings traveling outward along the beam
+      const flowU = ((u0 - time * 2.4) % 0.18 + 0.18) % 0.18
+      if (flowU < 0.036) {
+        ball(x0, y0, Math.max(2, rad * 1.45), colMid, vMin, 155, true)
+        ball(x0, y0, Math.max(1, rad * 0.72), colCore, vMin, 225, false)
+      }
+    }
+
+    // Muzzle blast & impact flare
+    if (project(mPos.x, mPos.y, mPos.z)) {
+      const rM = clamp(Math.round(5 * gScale * prM * 0.45 * pulse), 3, 18)
+      ball(prX, prY, rM * 1.35, colOuter, prV - 3, 185, true)
+      ball(prX, prY, rM * 0.7, colCore, prV - 3, 256, false)
+    }
+    if (project(ex, ey, ez)) {
+      const rE = clamp(Math.round(6.5 * gScale * prM * 0.45 * pulse), 4, 22)
+      ball(prX, prY, rE * 1.5, colOuter, prV - 3, 170, true)
+      ball(prX, prY, rE * 0.85, colCore, prV - 3, 245, true)
+    }
+  }
+
+  function drawKingKong() {
+    if (!kingKong.active || kingKong.state === 'dead') return
+    const kScale = KINGKONG_VOXEL_SCALE
+    if (!project(kingKong.x, kingKong.y, kingKong.z + 13 * kScale)) return
+    const midX = prX
+    const midY = prY
+    const midM = prM
+    const midV = prV
+    const voxPx = midM * kScale
+    if (voxPx < 0.08) return
+
+    const cs = Math.cos(kingKong.yaw)
+    const sn = Math.sin(kingKong.yaw)
+    const rx = cs, ry = sn, rz = 0
+    const fx = sn, fy = -cs, fz = 0
+    const ux = 0, uy = 0, uz = 1
+    const lx = -sunX
+    const ly = -sunY
+    const lz = 1.1
+
+    const setPartPose = (
+      px: number, py: number, pz: number,
+      qx: number, qy: number, qz: number,
+      wx: number, wy: number, wz: number,
+    ) => {
+      const xs = [px, qx, wx]
+      const ys = [py, qy, wy]
+      const zs = [pz, qz, wz]
+      for (let n = 0; n < 3; n++) {
+        const ex = xs[n]
+        const ey = ys[n]
+        const ez = zs[n]
+        const eV = -(ex * vSin + ey * vCos)
+        pose[n * 3] = voxPx * (ex * vCos - ey * vSin)
+        pose[n * 3 + 1] = -voxPx * (ez + vTan * eV)
+        pose[n * 3 + 2] = kScale * eV
+        lightIn[n] = ex * lx + ey * ly + ez * lz
+      }
+    }
+
+    painter.begin(midX, midY, Math.min(400, 22 * voxPx))
+
+    // Subtle idle crouch bounce / roar sway
+    const sway = kingKong.state === 'chestBeat' ? Math.sin(kingKong.animT * 11) * 0.08 : Math.sin(time * 2.1) * 0.03
+    const cb = Math.cos(sway), sb = Math.sin(sway)
+    setPartPose(
+      rx * cb + ux * sb, ry * cb + uy * sb, rz * cb + uz * sb,
+      fx, fy, fz,
+      ux * cb - rx * sb, uy * cb - ry * sb, uz * cb - rz * sb,
+    )
+    const b0 = pose[0], b1 = pose[1], b2 = pose[2]
+    const b3 = pose[3], b4 = pose[4], b5 = pose[5]
+    const b6 = pose[6], b7 = pose[7], b8 = pose[8]
+    const feetX = midX - 13 * b6
+    const feetY = midY - 13 * b7
+    const feetD = -13 * b8
+    painter.add(kkTorsoModel, pose, feetX, feetY, feetD, lightIn)
+
+    // Head tilt during roar / chest-beat / slam
+    {
+      const [hlx, hly, hlz] = KK_HEAD_ATTACH
+      const hxPx = feetX + hlx * b0 + hly * b3 + hlz * b6
+      const hyPx = feetY + hlx * b1 + hly * b4 + hlz * b7
+      const hd = feetD + hlx * b2 + hly * b5 + hlz * b8
+      const hPitch =
+        kingKong.state === 'chestBeat'
+          ? 0.28 + 0.14 * Math.sin(kingKong.animT * 10)
+          : kingKong.state === 'slam'
+            ? (kingKong.animT < 0.72 ? 0.42 : -0.22)
+            : 0.08 * Math.sin(time * 1.9)
+      const ch = Math.cos(hPitch)
+      const sh = Math.sin(hPitch)
+      setPartPose(
+        rx * cb + ux * sb, ry * cb + uy * sb, rz * cb + uz * sb,
+        fx * ch + ux * sh, fy * ch + uy * sh, fz * ch + uz * sh,
+        ux * ch - fx * sh, uy * ch - fy * sh, uz * ch - fz * sh,
+      )
+      painter.add(kkHeadModel, pose, hxPx, hyPx, hd, lightIn)
+    }
+
+    // Left & Right Arms: chest-beating vs rooftop slam vs idle
+    const kkArms: Array<[typeof kkArmLModel, readonly [number, number, number], number]> = [
+      [kkArmLModel, KK_ARM_L_ATTACH, -1],
+      [kkArmRModel, KK_ARM_R_ATTACH, 1],
+    ]
+    for (const [armModel, [alx, aly, alz], side] of kkArms) {
+      const axPx = feetX + alx * b0 + aly * b3 + alz * b6
+      const ayPx = feetY + alx * b1 + aly * b4 + alz * b7
+      const ad = feetD + alx * b2 + aly * b5 + alz * b8
+      let armPitch = 0.08 * Math.sin(time * 2.4 + side)
+      let armInward = 0
+      if (kingKong.state === 'chestBeat') {
+        const beat = Math.max(0, Math.sin(kingKong.animT * 12 + (side < 0 ? 0 : Math.PI)))
+        armPitch = 0.55 + beat * 0.45
+        armInward = 0.25 + beat * 0.48
+      } else if (kingKong.state === 'slam') {
+        if (kingKong.animT < 0.55) {
+          armPitch = (kingKong.animT / 0.55) * 1.55
+        } else if (kingKong.animT < 0.78) {
+          const u = (kingKong.animT - 0.55) / 0.23
+          armPitch = 1.55 - u * 2.05
+        } else {
+          const u = clamp((kingKong.animT - 0.78) / 0.82, 0, 1)
+          armPitch = -0.5 * (1 - u)
+        }
+      }
+      const ca = Math.cos(armPitch)
+      const sa = Math.sin(armPitch)
+      const pfx = fx * ca + ux * sa
+      const pfy = fy * ca + uy * sa
+      const pfz = fz * ca + uz * sa
+      const pux = ux * ca - fx * sa
+      const puy = uy * ca - fy * sa
+      const puz = uz * ca - fz * sa
+      const ci = Math.cos(armInward)
+      const si = Math.sin(armInward) * -side
+      setPartPose(
+        rx * ci - pux * si, ry * ci - puy * si, rz * ci - puz * si,
+        pfx, pfy, pfz,
+        pux * ci + rx * si, puy * ci + ry * si, puz * ci + rz * si,
+      )
+      painter.add(armModel, pose, axPx, ayPx, ad, lightIn)
+    }
+
+    painter.end(fb, zbuf, W, H, midV - 3 * kScale, kkInkPals, outlineCol, 1.5 * kScale, null, midV)
+  }
+
+  function drawMonsterSights(framed: boolean) {
+    const far = -1e9
+    const vArmed = armed()
+    const monsters: Array<{
+      on: boolean
+      x: number
+      y: number
+      z: number
+      col: number
+      sizePx: number
+      locking: boolean
+    }> = [
+      {
+        on: godzilla.active && godzilla.state !== 'dead',
+        x: godzilla.x,
+        y: godzilla.y,
+        z: godzilla.z + 24 * godzillaVoxelScale(),
+        col: HUD_GODZILLA,
+        sizePx: Math.max(12, 22 * godzillaVoxelScale()),
+        locking: lockGz,
+      },
+      {
+        on: kingKong.active && kingKong.state !== 'dead',
+        x: kingKong.x,
+        y: kingKong.y,
+        z: kingKong.z + 13 * KINGKONG_VOXEL_SCALE,
+        col: HUD_KINGKONG,
+        sizePx: Math.max(9, 14 * KINGKONG_VOXEL_SCALE),
+        locking: lockKong,
+      },
+    ]
+
+    for (const mon of monsters) {
+      if (!mon.on) continue
+      const seen = project(mon.x, mon.y, mon.z)
+      const x = Math.round(prX)
+      const y = Math.round(prY)
+      const on = seen && x > 6 && y > 6 && x < W - 6 && y < H - 6
+
+      if (!on) {
+        if (!framed) continue
+        const dx = mon.x - cam.x
+        const dy = mon.y - cam.y
+        let vx = seen ? prX - (W >> 1) : dx * vCos - dy * vSin
+        let vy = seen ? prY - (H >> 1) : dx * vSin + dy * vCos
+        const k = Math.min((W / 2 - 7) / Math.max(1, Math.abs(vx)), (H / 2 - 7) / Math.max(1, Math.abs(vy)))
+        vx = Math.round((W >> 1) + vx * k)
+        vy = Math.round((H >> 1) + vy * k)
+        box(vx - 3, vy - 3, vx + 4, vy + 4, outlineCol, far)
+        box(vx - 2, vy - 2, vx + 3, vy + 3, mon.col, far)
+        continue
+      }
+
+      const size = Math.max(8, Math.round(mon.sizePx * prM * 0.48))
+      const top = y - size - 3
+      thread(x - 4, top - 4, x, top, mon.col, far, 256)
+      thread(x + 4, top - 4, x, top, mon.col, far, 256)
+      thread(x - 4, top - 5, x, top - 1, mon.col, far, 256)
+      thread(x + 4, top - 5, x, top - 1, mon.col, far, 256)
+
+      if (mon.locking && vArmed) {
+        const locked = lockT >= LOCK_TIME
+        const u = clamp(lockT / LOCK_TIME, 0, 1)
+        const h = Math.round(size * (locked ? 1 : 2 - u))
+        const c = Math.max(3, Math.round(h * 0.45))
+        const col = locked ? HUD_LOCK : HUD_SEEK
+        if (locked || ((time * 14) | 0) % 2 === 0) {
+          for (let sx = -1; sx <= 1; sx += 2) {
+            for (let sy = -1; sy <= 1; sy += 2) {
+              thread(x + sx * h, y + sy * h, x + sx * (h - c), y + sy * h, col, far, 256)
+              thread(x + sx * h, y + sy * h, x + sx * h, y + sy * (h - c), col, far, 256)
+            }
+          }
+        }
+        if (locked) {
+          const d = Math.round(h * (0.55 + 0.1 * Math.sin(time * 14)))
+          thread(x - d, y, x, y - d, col, far, 256)
+          thread(x, y - d, x + d, y, col, far, 256)
+          thread(x + d, y, x, y + d, col, far, 256)
+          thread(x, y + d, x - d, y, col, far, 256)
+        }
       }
     }
   }
@@ -8293,6 +9721,8 @@ function drawAF1Sight(framed) {
       worldDirty -= dt
       if (worldDirty <= 0) {
         buildWorld()
+        syncGodzilla(true)
+        syncKingKong(true)
         if (reseat) {
           const dx = spawnX - jets[0].x
           const dy = spawnY - jets[0].y
@@ -8545,6 +9975,9 @@ function drawAF1Sight(framed) {
     stepNighthawk(dt)
     stepAF1(dt)
     stepHeli(dt)
+    stepGodzilla(dt)
+    stepKingKong(dt)
+    stepWeather(dt)
     stepClouds(dt)
     stepWeapons(dt)
     stepWake(dt)
@@ -8782,8 +10215,8 @@ function drawAF1Sight(framed) {
   const sfy = new Float64Array(8)
   const sic = new Float64Array(8)
   const sModel = new Uint8Array(8)
-  const rowNow = new Int32Array(256) // screen row of every height at this depth step
-  const rowPrev = new Int32Array(256) // … and at the step before
+  const rowNow = new Int32Array(320) // screen row of every height at this depth step
+  const rowPrev = new Int32Array(320) // … and at the step before
   const offX = new Float32Array(512)
   const offY = new Float32Array(512)
   const sliceOrder = new Int32Array(Math.max(JET_H, BW_H, XJ_H, XW_H, TIE_H, NH_H, MG_H))
@@ -8833,7 +10266,7 @@ function drawAF1Sight(framed) {
     const A = cam.alt
     const bx = cam.x - Math.floor(cam.x / N) * N + N * 2
     const by = cam.y - Math.floor(cam.y / N) * N + N * 2
-    const rankMax = Math.round(clamp(p.clouds, 0, 1) * 16)
+    const rankMax = effectiveRankMax()
     const cloudsOn = !starWars && rankMax > 0
     const cityOn = isCityWorld()
     const todNow = activeTod()
@@ -9054,7 +10487,7 @@ function drawAF1Sight(framed) {
           top = shade ? topShade[mat] : topLit[mat]
           if (mat === 3) {
             if (((_nz[((gy & 255) << 8) | (gx & 255)] + tF) & 255) < 120) top = shade ? topShade[2] : foamCol
-          } else if (shade === 0 && fine) {
+          } else if (shade === 0 && fine && activeWeather() === 'calm') {
             const n1 = _nz[((gy & 255) << 8) | (((gx + tW1) >> 2) & 255)]
             if (n1 > 243) {
               const n2 = _nz[(((gy + 91) & 255) << 8) | (((gx + 1024 - tW2) >> 2) & 255)]
@@ -9081,7 +10514,7 @@ function drawAF1Sight(framed) {
           if (cityOn && fine && m >= 0.65 && mat >= 9 && mat <= 14) {
             const winCol = ((gx ^ gy) & 1) === 0
             const floorPx = Math.max(2, (m * 2.4 + 0.5) | 0)
-            let winLitCol = todNow !== 'day' ? topLit[17] : mat >= 13 ? sideLit[14] : sideShade[12]
+            let winLitCol = todNow === 'night' ? topLit[17] : mat >= 13 ? sideLit[14] : sideShade[12]
             let winDimCol = sideShade[12]
             if (fog > 0) {
               winLitCol = mixHaze(winLitCol, keep, fog)
@@ -9093,7 +10526,7 @@ function drawAF1Sight(framed) {
               if (winCol) {
                 const relY = y - yR
                 if (relY % floorPx > 0) {
-                  if (todNow === 'day') {
+                  if (todNow !== 'night') {
                     col = mat >= 12 ? winLitCol : winDimCol
                   } else {
                     const flIdx = (relY / floorPx) | 0
@@ -9478,6 +10911,7 @@ function drawAF1Sight(framed) {
     const _fb = fb
     const _mk = jetMask
     const _zb = zbuf
+    const _jz = jetZ
     // light: which way each half of the jet faces the sun
     const lx = -sunX
     const ly = -sunY
@@ -9601,6 +11035,7 @@ function drawAF1Sight(framed) {
                   if (fading && _mk[at] === 0) _bg[at] = _fb[at]
                   _fb[at] = col
                   _mk[at] = 2 // flame: never outlined
+                  if (V < _jz[at]) _jz[at] = V
                 }
               }
               if (fx < x0) x0 = fx
@@ -9725,6 +11160,7 @@ function drawAF1Sight(framed) {
                 if (fading && _mk[at] === 0) _bg[at] = _fb[at]
                 _fb[at] = col
                 _mk[at] = 1
+                if (V < _jz[at]) _jz[at] = V
               }
             }
             if (sx0 < x0) x0 = sx0
@@ -9742,6 +11178,7 @@ function drawAF1Sight(framed) {
             if (fading && _mk[at] === 0) _bg[at] = _fb[at]
             _fb[at] = col
             _mk[at] = 1
+            if (V < _jz[at]) _jz[at] = V
             if (x < x0) x0 = x
             if (x > x1) x1 = x
             if (yy < y0) y0 = yy
@@ -9811,6 +11248,7 @@ function drawAF1Sight(framed) {
             if (fading && _mk[at] === 0) _bg[at] = _fb[at]
             // its frame is solid; the glass itself is seen through (once: a pixel is glazed one pane deep)
             if (frame) { _fb[at] = col; _mk[at] = 1 } else if (_mk[at] !== 5) { _fb[at] = blend(_fb[at], col, glaze); _mk[at] = 5 }
+            if (V < _jz[at]) _jz[at] = V
             if (x < x0) x0 = x
             if (x > x1) x1 = x
             if (yy < y0) y0 = yy
@@ -9825,6 +11263,7 @@ function drawAF1Sight(framed) {
       y0 = Math.max(1, y0 - 4)
       x1 = Math.min(W - 2, x1 + 4)
       y1 = Math.min(H - 2, y1 + 4)
+      const writeZ = !fading || fade >= 0.5
       for (let yy = y0; yy <= y1; yy++) {
         let o = yy * W + x0
         for (let x = x0; x <= x1; x++, o++) {
@@ -9838,13 +11277,26 @@ function drawAF1Sight(framed) {
               const g = (((bg >> 8) & 255) * (256 - k) + ((fg >> 8) & 255) * k) >> 8
               const b = (((bg >> 16) & 255) * (256 - k) + ((fg >> 16) & 255) * k) >> 8
               _fb[o] = ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0
+              if (writeZ) {
+                const dv = _jz[o] < 1e8 ? _jz[o] : cV
+                if (dv < _zb[o]) _zb[o] = dv
+              }
             }
-          } else if (_mk[o] === 0 && ((_mk[o - 1] | _mk[o + 1] | _mk[o - W] | _mk[o + W]) & 1) === 1 && _zb[o] >= cV - 2) {
-            _fb[o] = outlineCol
+          } else {
+            if (_mk[o] !== 0) {
+              const dv = _jz[o] < 1e8 ? _jz[o] : cV
+              if (dv < _zb[o]) _zb[o] = dv
+            } else if (((_mk[o - 1] | _mk[o + 1] | _mk[o - W] | _mk[o + W]) & 1) === 1 && _zb[o] >= cV - 2) {
+              _fb[o] = outlineCol
+              if (cV < _zb[o]) _zb[o] = cV
+            }
           }
         }
       }
-      for (let yy = y0 - 1; yy <= y1 + 1; yy++) _mk.fill(0, yy * W + x0 - 1, yy * W + x1 + 2)
+      for (let yy = y0 - 1; yy <= y1 + 1; yy++) {
+        _mk.fill(0, yy * W + x0 - 1, yy * W + x1 + 2)
+        _jz.fill(1e9, yy * W + x0 - 1, yy * W + x1 + 2)
+      }
     }
   }
 
@@ -10055,20 +11507,54 @@ function drawAF1Sight(framed) {
     if (nighthawkAlive && nighthawkJet) order.push({ j: nighthawkJet, i: 98, d: (nighthawkJet.x - cam.x) * vSin + (nighthawkJet.y - cam.y) * vCos })
     if (af1Alive && af1Jet) order.push({ j: af1Jet, i: 100, d: (af1Jet.x - cam.x) * vSin + (af1Jet.y - cam.y) * vCos })
     if (heli.active && heli.state !== 'dead') order.push({ j: heli, i: 101, d: (heli.x - cam.x) * vSin + (heli.y - cam.y) * vCos })
+    if (godzilla.active && godzilla.state !== 'dead') order.push({ j: godzilla, i: 102, d: (godzilla.x - cam.x) * vSin + (godzilla.y - cam.y) * vCos })
+    if (kingKong.active && kingKong.state !== 'dead') order.push({ j: kingKong, i: 103, d: (kingKong.x - cam.x) * vSin + (kingKong.y - cam.y) * vCos })
     drawFlares()
     drawSamSites()
     order.sort((a, b) => a.d - b.d)
     for (const e of order) {
       if (e.i === 101) drawHelicopter()
+      else if (e.i === 102) drawGodzilla()
+      else if (e.i === 103) drawKingKong()
       else drawJet(e.j, e.i, viewerIdx)
     }
+    drawAtomicBreath()
     drawWeapons()
     drawPilot()
+    weatherFx.draw({
+      W,
+      H,
+      N,
+      NM,
+      fb,
+      zbuf,
+      camX: cam.x,
+      camY: cam.y,
+      camZ: cam.alt,
+      followX: follow.x,
+      followY: follow.y,
+      cAlt: cloudAltNow(),
+      weather: activeWeather(),
+      cityOn: isCityWorld(),
+      time,
+      vK,
+      groundAt,
+      matAt,
+      project,
+      getPrX: () => prX,
+      getPrY: () => prY,
+      getPrM: () => prM,
+      getPrV: () => prV,
+      pack,
+      blend,
+      thread: (x0, y0, x1, y1, col, V, alpha = 256) => thread(x0, y0, x1, y1, col, V, alpha),
+    })
     drawSights(!rolled, viewerIdx)
     drawRoosterSight(!rolled)
     drawNighthawkSight(!rolled)
     drawAF1Sight(!rolled)
     drawHeliSight(!rolled, viewerIdx)
+    drawMonsterSights(!rolled)
     if (rolled) {
       W = w0
       H = h0
@@ -10106,7 +11592,7 @@ function drawAF1Sight(framed) {
     look.vivid = p.vivid + 0.35 * slowAmt
     look.vignette = p.vignette + 0.6 * slowAmt
     look.grain = p.grain
-    look.flash = flash * clamp(p.flash, 0, 1)
+    look.flash = clamp(Math.max(flash, weatherFx.stormFlash * 0.45) * clamp(p.flash, 0, 1), 0, 1)
     post.apply(fb, W, H, look)
   }
 
@@ -10199,6 +11685,8 @@ function drawAF1Sight(framed) {
     lockOn = -1
     lockP2 = false
     lockHeli = false
+    lockGz = false
+    lockKong = false
     lockT = 0
     p2.lockOn = -1
     p2.lockP1 = false
@@ -10366,6 +11854,8 @@ function drawAF1Sight(framed) {
     lockOn = -1
     lockP2 = false
     lockHeli = false
+    lockGz = false
+    lockKong = false
     lockT = 0
     foeGun = 0
     warn = false
@@ -10422,6 +11912,8 @@ function drawAF1Sight(framed) {
     syncNighthawk()
     syncAF1()
     syncHeli(true)
+    syncGodzilla(true)
+    syncKingKong(true)
     clearStarscream(true)
     clearMegatron(true)
     syncFoes()
@@ -10580,6 +12072,7 @@ function drawAF1Sight(framed) {
       }
     }
 
+    stepWeather(dt)
     stepClouds(dt)
     stepWake(dt)
 
@@ -10915,6 +12408,8 @@ function drawAF1Sight(framed) {
     rebuildPalettes()
     buildWorld()
     rebuildSamSites()
+    syncGodzilla(true)
+    syncKingKong(true)
     if (!isMp() && !eagleShield && !starWars && !drill) {
       resetSoloMatch()
     }
@@ -11179,6 +12674,45 @@ function drawAF1Sight(framed) {
         cockpitDue = 0.05
       }
     },
+    transformPlayerModel(nextModel?: JetModelId): JetModelId | null {
+      const order: readonly JetModelId[] = ['f22', 'sr71', 'xjet', 'batwing', 'nighthawk', 'starscream', 'megatron', 'tie', 'xwing']
+      if (starWars || soloPreLaunch || ej !== EJ_FLY || !jets[0] || jets[0].away) return null
+      const curIdx = order.indexOf(playerModel)
+      const targetModel = nextModel ?? order[(curIdx + 1) % order.length]
+      const old = jets[0]
+      introT = Math.max(introT, 2)
+      burn = 1
+      blastAt(old.x, old.y, old.z, 1.75, 'kill', 1)
+      for (let k = 0; k < 10; k++) {
+        const a = (hash8((k * 43 + 7 + ((time * 60) | 0)) & 255) / 255) * Math.PI * 2
+        const out = 18 + (hash8((k * 29 + 3) & 255) / 255) * 65
+        addDebris(old.x, old.y, old.z, old.vx * 0.4 + Math.sin(a) * out, old.vy * 0.4 - Math.cos(a) * out, 28 + (hash8((k * 17) & 255) / 255) * 52, k & 1 ? 4 : 1)
+      }
+      addSmoke(old.x, old.y, old.z, 3.2 * jetSize(), old.vx * 0.25, old.vy * 0.25, 0.85, 0.9, 1)
+      shake = Math.max(shake, 0.75)
+      flash = Math.max(flash, 0.65)
+      if (batwing || xjet) {
+        batwing = false
+        xjet = false
+        rebuildPalettes()
+      }
+      playerModel = targetModel
+      cockpit = null
+      cockpitDue = 0.05
+      const fresh = applyPlayerModelToJet(makeJet(old.x, old.y, old.z, old.yaw))
+      fresh.vx = old.vx
+      fresh.vy = old.vy
+      fresh.pitch = old.pitch
+      fresh.roll = old.roll
+      fresh.lid = 0
+      fresh.glass = old.glass
+      jets[0] = fresh
+      hull = playerHullMax()
+      safeT = Math.max(safeT, 0.55)
+      kick = Math.max(kick, 0.6)
+      syncGhost()
+      return targetModel
+    },
     get playerModel() { return playerModel },
     toggleView,
     activateBatwing,
@@ -11275,6 +12809,25 @@ function drawAF1Sight(framed) {
         aggression: megatronAggroNow(),
         speed: megatronSpeedNow(),
         tierStreak: megatronActiveTier.streak,
+      }
+    },
+    get godzillaState() {
+      const active = isCityWorld() && godzilla.active && godzilla.state !== 'dead'
+      return {
+        active,
+        hp: godzilla.state !== 'dead' ? Math.max(0, Math.ceil(godzilla.hp)) : 0,
+        hpMax: godzilla.maxHp,
+        state: godzilla.state,
+        beamActive: godzilla.beamActive,
+      }
+    },
+    get kingKongState() {
+      const active = isCityWorld() && kingKong.active && kingKong.state !== 'dead'
+      return {
+        active,
+        hp: kingKong.state !== 'dead' ? Math.max(0, Math.ceil(kingKong.hp)) : 0,
+        hpMax: kingKong.maxHp,
+        state: kingKong.state,
       }
     },
     setStarWars,
@@ -11411,7 +12964,7 @@ function drawAF1Sight(framed) {
       did.z = lead.z
       did.height = lead.z - groundAt(lead.x, lead.y)
       did.boost = boost
-      did.lock = (lockOn === -1 && !lockP2) || !armed() ? 0 : Math.min(1, lockT / LOCK_TIME)
+      did.lock = (lockOn === -1 && !lockP2 && !lockHeli && !lockGz && !lockKong) || !armed() ? 0 : Math.min(1, lockT / LOCK_TIME)
       did.threat = threatT
       did.hands = hands
       did.out = ej !== EJ_FLY
@@ -11517,7 +13070,14 @@ function drawAF1Sight(framed) {
       // (a missile on its way: 0 none … towards 1 as it closes; 1 while a roll would throw it off)
       audio.slow = slowAmt
       audio.threat = deadP1 || threatT > 90 ? 0 : threatT <= PARRY * 0.85 ? 1 : clamp(1 - threatT / 3.5, 0.05, 0.95)
-      audio.lock = (lockOn === -1 && !lockP2 && !lockHeli) || !armed() ? 0 : Math.max(0.02, Math.min(1, lockT / LOCK_TIME))
+      audio.lock = (lockOn === -1 && !lockP2 && !lockHeli && !lockGz && !lockKong) || !armed() ? 0 : Math.max(0.02, Math.min(1, lockT / LOCK_TIME))
+      const wMode = activeWeather()
+      let stormLvl = wMode === 'tornado' ? 0.92 : wMode === 'thunderstorm' ? 0.72 : wMode === 'rainy' ? 0.45 : 0
+      if (wMode === 'tornado' && weatherFx.tornado.active) {
+        const td = Math.hypot(weatherFx.tornado.x - cam.x, weatherFx.tornado.y - cam.y)
+        if (td < 320) stormLvl = Math.min(1, stormLvl + 0.25 * (1 - td / 320))
+      }
+      audio.storm = stormLvl
       return audio
     },
     get audioP2() {
@@ -11538,6 +13098,8 @@ function drawAF1Sight(framed) {
       p2.audio.slow = slowAmt
       p2.audio.threat = !p2.alive || p2.threatT > 90 ? 0 : p2.threatT <= PARRY * 0.85 ? 1 : clamp(1 - p2.threatT / 3.5, 0.05, 0.95)
       p2.audio.lock = (p2.lockOn < 0 && !p2.lockP1 && !p2.lockHeli) || !p2Armed() ? 0 : Math.max(0.02, Math.min(1, p2.lockT / LOCK_TIME))
+      const wMode2 = activeWeather()
+      p2.audio.storm = wMode2 === 'tornado' ? 0.92 : wMode2 === 'thunderstorm' ? 0.72 : wMode2 === 'rainy' ? 0.45 : 0
       return p2.audio
     },
     /** the things that have happened since this was last asked, for the sound; asking empties the list */
