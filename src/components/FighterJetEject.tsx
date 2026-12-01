@@ -83,12 +83,6 @@ interface MegatronHudState {
   tierStreak: number;
 }
 
-interface KaijuHudState {
-  active: boolean;
-  hp: number;
-  hpMax: number;
-}
-
 interface RoosterHudState {
   alive: boolean;
   hp: number;
@@ -531,18 +525,25 @@ export default function FighterJetEject({
   const megatronAlertSeenRef = useRef(0);
   const [megatronAlertOpen, setMegatronAlertOpen] = useState(false);
   const megatronAlertTimerRef = useRef<number | null>(null);
-  const [godzillaState, setGodzillaState] = useState<KaijuHudState>({
-    active: false,
-    hp: 1000,
-    hpMax: 1000,
-  });
-  const godzillaSigRef = useRef('');
-  const [kingKongState, setKingKongState] = useState<KaijuHudState>({
-    active: false,
-    hp: 200,
-    hpMax: 200,
-  });
-  const kingKongSigRef = useRef('');
+  const [cityDangerBannerOpen, setCityDangerBannerOpen] = useState(false);
+  const cityDangerBannerTimerRef = useRef<number | null>(null);
+  const clearCityDangerBanner = () => {
+    if (cityDangerBannerTimerRef.current !== null) {
+      window.clearTimeout(cityDangerBannerTimerRef.current);
+      cityDangerBannerTimerRef.current = null;
+    }
+    setCityDangerBannerOpen(false);
+  };
+  const triggerCityDangerBanner = () => {
+    if (cityDangerBannerTimerRef.current !== null) {
+      window.clearTimeout(cityDangerBannerTimerRef.current);
+    }
+    setCityDangerBannerOpen(true);
+    cityDangerBannerTimerRef.current = window.setTimeout(() => {
+      cityDangerBannerTimerRef.current = null;
+      setCityDangerBannerOpen(false);
+    }, 5000);
+  };
   const [soloBountyOpen, setSoloBountyOpen] = useState(false);
   const soloBountyOpenRef = useRef(false);
   const soloConsoleRef = useRef<SoloLaunchConsoleHandle | null>(null);
@@ -570,6 +571,11 @@ export default function FighterJetEject({
     sceneRef.current?.setSoloWorld(world);
     sceneRef.current?.setSoloPreLaunch(false);
     sceneRef.current?.replayIntro();
+    if (world === 'city') {
+      triggerCityDangerBanner();
+    } else {
+      clearCityDangerBanner();
+    }
     wrapRef.current?.focus({ preventScroll: true });
   };
   const dismissSoloBountyRef = useRef(dismissSoloBountyPopup);
@@ -1017,10 +1023,7 @@ export default function FighterJetEject({
     megatronSigRef.current = '';
     setMegatronAlertOpen(false);
     setMegatronState((prev) => (prev.active ? { ...prev, active: false, hp: 0 } : prev));
-    godzillaSigRef.current = '';
-    setGodzillaState((prev) => (prev.active ? { ...prev, active: false, hp: 0 } : prev));
-    kingKongSigRef.current = '';
-    setKingKongState((prev) => (prev.active ? { ...prev, active: false, hp: 0 } : prev));
+    clearCityDangerBanner();
     soloBountyOpenRef.current = false;
     setSoloBountyOpen(false);
     padLaunchHeldRef.current = false;
@@ -2791,32 +2794,6 @@ export default function FighterJetEject({
           }
         }
       }
-      {
-        const isSoloLive = !scene.localMp && activeOnline === 'none' && !scene.eagleShield && !scene.starWars;
-        const gz = scene.godzillaState;
-        const kk = scene.kingKongState;
-        if (isSoloLive) {
-          const gzSig = `${gz.active}|${gz.hp}|${gz.hpMax}`;
-          if (gzSig !== godzillaSigRef.current) {
-            godzillaSigRef.current = gzSig;
-            setGodzillaState({ active: gz.active, hp: gz.hp, hpMax: gz.hpMax });
-          }
-          const kkSig = `${kk.active}|${kk.hp}|${kk.hpMax}`;
-          if (kkSig !== kingKongSigRef.current) {
-            kingKongSigRef.current = kkSig;
-            setKingKongState({ active: kk.active, hp: kk.hp, hpMax: kk.hpMax });
-          }
-        } else {
-          if (godzillaSigRef.current !== 'off') {
-            godzillaSigRef.current = 'off';
-            setGodzillaState((prev) => ({ ...prev, active: false, hp: 0 }));
-          }
-          if (kingKongSigRef.current !== 'off') {
-            kingKongSigRef.current = 'off';
-            setKingKongState((prev) => ({ ...prev, active: false, hp: 0 }));
-          }
-        }
-      }
       if (scene.localMp) {
         const wNow = scene.mp.winner;
         if (wNow !== 0 && mpWinnerPrevRef.current === 0) {
@@ -3330,6 +3307,10 @@ export default function FighterJetEject({
       if (nighthawkAlertTimerRef.current !== null) {
         window.clearTimeout(nighthawkAlertTimerRef.current);
         nighthawkAlertTimerRef.current = null;
+      }
+      if (cityDangerBannerTimerRef.current !== null) {
+        window.clearTimeout(cityDangerBannerTimerRef.current);
+        cityDangerBannerTimerRef.current = null;
       }
       unsubPeerStatus();
       session.dispose();
@@ -4624,10 +4605,10 @@ export default function FighterJetEject({
             </p>
           )}
 
-          {/* Solo Boss & City Kaiju Hull Bars */}
+          {/* Solo Boss Hull Bars */}
           {!eagleShield &&
             !starWars &&
-            (starscreamState.active || megatronState.active || godzillaState.active || kingKongState.active) && (
+            (starscreamState.active || megatronState.active) && (
               <div className="pointer-events-none absolute left-1/2 top-[calc(max(16px,env(safe-area-inset-top))_+_3.4rem)] z-10 flex -translate-x-1/2 flex-col items-center gap-1.5 min-[1020px]:top-[max(16px,env(safe-area-inset-top))]">
                 {starscreamState.active && (
                   <div
@@ -4758,89 +4739,44 @@ export default function FighterJetEject({
                     </span>
                   </div>
                 )}
-
-                {godzillaState.active && (
-                  <div
-                    className="flex items-center gap-2 rounded-[4px] border border-[#38bdf8]/75 bg-[#061324]/88 px-2.5 py-1.5 font-mono text-[11px] uppercase leading-none tracking-[0.14em] text-white/95 tabular-nums shadow-lg"
-                    style={{ textShadow: '0 1px 0 rgba(0,0,0,.55)' }}
-                    aria-live="polite"
-                  >
-                    <svg className="h-4 w-4 shrink-0 text-[#38bdf8]" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                      <path d="M9 1l2 3-1 1 3 2-2 2 2 2-3 2v2H4v-2l2-3-2-2 2-2-1-2 2-1z" />
-                    </svg>
-                    <span className="font-bold text-[#38bdf8]">Godzilla</span>
-                    <span
-                      className="block h-[9px] w-[8.5rem] overflow-hidden bg-white/20"
-                      aria-label={`Godzilla hull ${godzillaState.hp} of ${godzillaState.hpMax}`}
-                    >
-                      <span
-                        className="block h-full transition-all duration-150"
-                        style={{
-                          width: `${Math.max(0, Math.min(100, (godzillaState.hp / Math.max(1, godzillaState.hpMax)) * 100))}%`,
-                          backgroundColor:
-                            godzillaState.hp <= godzillaState.hpMax * 0.25
-                              ? '#ff4a3d'
-                              : godzillaState.hp <= godzillaState.hpMax * 0.5
-                                ? '#38bdf8'
-                                : '#22d3ee',
-                        }}
-                      />
-                    </span>
-                    <span className="text-[10px] text-[#bae6fd]">
-                      {godzillaState.hp}/{godzillaState.hpMax}
-                    </span>
-                  </div>
-                )}
-
-                {kingKongState.active && (
-                  <div
-                    className="flex items-center gap-2 rounded-[4px] border border-[#fbbf24]/70 bg-[#1c1610]/88 px-2.5 py-1.5 font-mono text-[11px] uppercase leading-none tracking-[0.14em] text-white/95 tabular-nums shadow-lg"
-                    style={{ textShadow: '0 1px 0 rgba(0,0,0,.55)' }}
-                    aria-live="polite"
-                  >
-                    <svg className="h-4 w-4 shrink-0 text-[#fbbf24]" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                      <path d="M5 2h6l2 3v4l-2 2v3H5v-3L3 9V5l2-3zm1.5 4.5v1.5h1V6.5h-1zm2 0v1.5h1V6.5h-1z" />
-                    </svg>
-                    <span className="font-bold text-[#fbbf24]">King Kong</span>
-                    <span
-                      className="block h-[9px] w-[7.5rem] overflow-hidden bg-white/20"
-                      aria-label={`King Kong hull ${kingKongState.hp} of ${kingKongState.hpMax}`}
-                    >
-                      <span
-                        className="block h-full transition-all duration-150"
-                        style={{
-                          width: `${Math.max(0, Math.min(100, (kingKongState.hp / Math.max(1, kingKongState.hpMax)) * 100))}%`,
-                          backgroundColor:
-                            kingKongState.hp <= kingKongState.hpMax * 0.25
-                              ? '#ff4a3d'
-                              : kingKongState.hp <= kingKongState.hpMax * 0.5
-                                ? '#fb923c'
-                                : '#fbbf24',
-                        }}
-                      />
-                    </span>
-                    <span className="text-[10px] text-[#fde68a]">
-                      {kingKongState.hp}/{kingKongState.hpMax}
-                    </span>
-                  </div>
-                )}
               </div>
             )}
 
-          {/* Stacked Flashing 5-second Solo Boss & Support Alert Popups */}
+          {/* Stacked Flashing 5-second Solo Boss, City Danger & Support Alert Popups */}
           {!eagleShield &&
             !starWars &&
             !menu &&
             !paused &&
             !intel &&
-            (starscreamAlertOpen || megatronAlertOpen || roosterAlertOpen || nighthawkAlertOpen) && (
+            (cityDangerBannerOpen || starscreamAlertOpen || megatronAlertOpen || roosterAlertOpen || nighthawkAlertOpen) && (
               <div
                 className={`pointer-events-none absolute left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-2.5 ${
-                  [starscreamState.active, megatronState.active, godzillaState.active, kingKongState.active].filter(Boolean).length >= 2
+                  [starscreamState.active, megatronState.active].filter(Boolean).length >= 2
                     ? 'top-[calc(max(16px,env(safe-area-inset-top))_+_10.4rem)] min-[1020px]:top-[calc(max(16px,env(safe-area-inset-top))_+_7.2rem)]'
                     : 'top-[calc(max(16px,env(safe-area-inset-top))_+_6.2rem)] min-[1020px]:top-[calc(max(16px,env(safe-area-inset-top))_+_3.1rem)]'
                 }`}
               >
+                {cityDangerBannerOpen && (
+                  <div
+                    role="alert"
+                    aria-live="assertive"
+                    className="flex items-center gap-3 rounded-[5px] border-2 border-[#22d3ee] bg-[#041d21]/92 px-5 py-2.5 text-center font-mono uppercase text-white shadow-2xl"
+                    style={{
+                      animation: 'fj-city-kaiju-flash 0.42s ease-in-out infinite',
+                      textShadow: '0 1px 0 rgba(0,0,0,.8), 0 0 12px rgba(34,211,238,0.75)',
+                    }}
+                  >
+                    <span className="text-[20px] leading-none sm:text-[22px]" aria-hidden="true">
+                      ☢️
+                    </span>
+                    <span className="whitespace-nowrap text-[14px] font-bold tracking-[0.2em] text-[#4ade80] sm:text-[16px]">
+                      DESTROY GODZILLA - SAVE THE CITY!
+                    </span>
+                    <span className="text-[20px] leading-none sm:text-[22px]" aria-hidden="true">
+                      ☢️
+                    </span>
+                  </div>
+                )}
                 {starscreamAlertOpen && (
                   <div
                     role="alert"
@@ -4935,7 +4871,7 @@ export default function FighterJetEject({
 
                 <style>
                   {
-                    '@keyframes fj-decepticon-flash{0%,100%{opacity:1;border-color:rgba(217,70,239,0.95);box-shadow:0 0 24px rgba(192,132,252,0.65)}50%{opacity:0.32;border-color:rgba(136,232,255,0.9);box-shadow:0 0 8px rgba(217,70,239,0.2)}}@keyframes fj-megatron-flash{0%,100%{opacity:1;border-color:rgba(245,158,11,0.98);box-shadow:0 0 24px rgba(251,191,36,0.72)}50%{opacity:0.32;border-color:rgba(255,90,48,0.92);box-shadow:0 0 8px rgba(245,158,11,0.25)}}@keyframes fj-rooster-flash{0%,100%{opacity:1;border-color:rgba(250,204,21,0.98);box-shadow:0 0 24px rgba(250,204,21,0.7)}50%{opacity:0.32;border-color:rgba(254,240,138,0.9);box-shadow:0 0 8px rgba(250,204,21,0.2)}}@keyframes fj-nighthawk-flash{0%,100%{opacity:1;border-color:rgba(56,189,248,0.98);box-shadow:0 0 24px rgba(96,196,255,0.7)}50%{opacity:0.32;border-color:rgba(186,230,253,0.9);box-shadow:0 0 8px rgba(56,189,248,0.2)}}@media (prefers-reduced-motion: reduce){@keyframes fj-decepticon-flash{0%,100%{opacity:1}}@keyframes fj-megatron-flash{0%,100%{opacity:1}}@keyframes fj-rooster-flash{0%,100%{opacity:1}}@keyframes fj-nighthawk-flash{0%,100%{opacity:1}}}'
+                    '@keyframes fj-city-kaiju-flash{0%,100%{opacity:1;border-color:rgba(74,222,128,0.98);background-color:rgba(4,34,24,0.94);box-shadow:0 0 26px rgba(74,222,128,0.72),0 0 12px rgba(34,211,238,0.5)}50%{opacity:0.42;border-color:rgba(56,189,248,0.98);background-color:rgba(5,26,42,0.92);box-shadow:0 0 24px rgba(56,189,248,0.78),0 0 10px rgba(74,222,128,0.4)}}@keyframes fj-decepticon-flash{0%,100%{opacity:1;border-color:rgba(217,70,239,0.95);box-shadow:0 0 24px rgba(192,132,252,0.65)}50%{opacity:0.32;border-color:rgba(136,232,255,0.9);box-shadow:0 0 8px rgba(217,70,239,0.2)}}@keyframes fj-megatron-flash{0%,100%{opacity:1;border-color:rgba(245,158,11,0.98);box-shadow:0 0 24px rgba(251,191,36,0.72)}50%{opacity:0.32;border-color:rgba(255,90,48,0.92);box-shadow:0 0 8px rgba(245,158,11,0.25)}}@keyframes fj-rooster-flash{0%,100%{opacity:1;border-color:rgba(250,204,21,0.98);box-shadow:0 0 24px rgba(250,204,21,0.7)}50%{opacity:0.32;border-color:rgba(254,240,138,0.9);box-shadow:0 0 8px rgba(250,204,21,0.2)}}@keyframes fj-nighthawk-flash{0%,100%{opacity:1;border-color:rgba(56,189,248,0.98);box-shadow:0 0 24px rgba(96,196,255,0.7)}50%{opacity:0.32;border-color:rgba(186,230,253,0.9);box-shadow:0 0 8px rgba(56,189,248,0.2)}}@media (prefers-reduced-motion: reduce){@keyframes fj-city-kaiju-flash{0%,100%{opacity:1}}@keyframes fj-decepticon-flash{0%,100%{opacity:1}}@keyframes fj-megatron-flash{0%,100%{opacity:1}}@keyframes fj-rooster-flash{0%,100%{opacity:1}}@keyframes fj-nighthawk-flash{0%,100%{opacity:1}}}'
                   }
                 </style>
               </div>
